@@ -12,13 +12,13 @@ It is two things at once, and worth being clear about which is which:
 - a **testbed for [`ssb_statistikkbanken`](https://github.com/Manteplante/ssb_statistikkbanken)**,
   a Python wrapper around Statistikkbanken and KLASS, exercised here against
   real tables rather than a test suite;
-- a **small ETL + dashboard**, built on a Streamlit + Google Cloud Storage
+- a **small ETL + dashboard**, built on a Streamlit + Supabase Storage
   template, so the wrapper's output has somewhere real to land.
 
 The shape is **fetch → tables → charts**, resting on one idea: *a table is a
 file, addressed by name.* Tables are CSV, Parquet or Excel files. The app reads
-them from a local folder, or from a Google Cloud Storage bucket when you point
-it at one. The same code runs both ways, so you build offline and flip one
+them from a local folder, or from a Supabase Storage bucket when you point it
+at one. The same code runs both ways, so you build offline and flip one
 variable to deploy.
 
 ## Contents
@@ -35,7 +35,7 @@ variable to deploy.
 - [Charts](#charts)
 - [How it works](#how-it-works)
 - [Notebooks](#notebooks)
-- [Google Cloud Storage](#google-cloud-storage)
+- [Supabase Storage](#supabase-storage)
 - [Reference](#reference)
 
 ---
@@ -443,7 +443,7 @@ storage.tables()                           # -> ["befolkning_aldersgrupper", ...
 storage.save_figure("trend", fig)          # load_figure() / figures() for PNGs
 ```
 
-Set `GCS_BUCKET` and those same calls hit a bucket instead. Nothing else in the
+Set `SUPABASE_BUCKET` and those same calls hit a bucket instead. Nothing else in the
 repo changes — no branching, no second code path.
 
 Two rules keep the dashboard hard to break: **reads never raise** (missing file,
@@ -490,8 +490,8 @@ Three more levers, in order of impact:
   evicted; the cache is shared across sessions and bounded. This repo uses no
   session state at all.
 
-The GCS connection is built once per process and reused, so credentials are not
-re-negotiated on every rerun.
+The Supabase client is built once per process and reused, so it is not
+recreated on every rerun.
 
 ---
 
@@ -522,56 +522,66 @@ you are working in.
 
 ---
 
-## Google Cloud Storage
+## Supabase Storage
 
 Optional — skip it and everything stays local. You need it to deploy, since a
-hosted app has no `02_data/` folder of its own.
+hosted app has no `02_data/` folder of its own. Tables go into a Supabase
+**Storage bucket** as the same CSV/Parquet/Excel files they are locally — the
+database isn't used. Credentials follow the `[connections.supabase]` layout of
+[Streamlit's Supabase tutorial](https://docs.streamlit.io/develop/tutorials/databases/supabase).
 
-**1. Make a bucket and a key.** In the Google Cloud console: create a bucket,
-create a service account, give it **Storage Object Admin** on that bucket, then
-create a JSON key and download it. Put it in the repo root — every `*.json` is
-gitignored, so it cannot be committed by accident.
+**1. Make a project, a bucket and a read policy.** In the Supabase dashboard:
+create a project, then **Storage → New bucket** named `tables`, left private.
+In the **SQL editor**, let the dashboard's key read that bucket and nothing
+else:
+
+```sql
+create policy "dashboard reads tables" on storage.objects
+  for select to anon using (bucket_id = 'tables');
+```
+
+**Project Settings → API Keys** has two keys, and each place gets one:
+
+| Key | Where | Can |
+|---|---|---|
+| secret (`sb_secret_…`, legacy `service_role`) | `.env`, the scheduled job | read and write — bypasses row-level security |
+| publishable (`sb_publishable_…`, legacy `anon`) | the deployed app | only what the policy above allows: read |
+
+So a leaked dashboard secret can't modify your data.
 
 **2. Publish from the pipeline** — in `.env`:
 
 ```bash
-GCS_BUCKET=your-bucket-name
-GCS_PROJECT=your-project-id
-GCS_KEY_FILE=cloud-key.json     # the JSON you just downloaded
-GCS_UPLOAD=true
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_KEY=sb_secret_xxxx       # the secret key
+SUPABASE_BUCKET=tables
+SUPABASE_UPLOAD=true
 ```
 
-`GCS_BUCKET` and `GCS_UPLOAD` are two separate switches: the bucket makes the
-**app read** remotely, upload makes the **pipeline write** remotely. `.env.example`
-has the full truth table. `make pipeline` now writes `02_data/tables/` locally
-**and** uploads each table; local files are written first, so a failed upload
-never loses data.
+`SUPABASE_BUCKET` and `SUPABASE_UPLOAD` are two separate switches: the bucket
+makes the **app read** remotely, upload makes the **pipeline write** remotely.
+`.env.example` has the full truth table. `make pipeline` now writes
+`02_data/tables/` locally **and** uploads each table; local files are written
+first, so a failed upload never loses data.
+
+Already have tables locally? `make upload` pushes `02_data/tables/` as it is —
+no SSB fetch. Check the setup first with `make doctor`.
 
 **3. Deploy the dashboard** — Streamlit Community Cloud, main file `app.py`.
-There is no `.env` there, so the same settings go in **Secrets**: copy
-`.streamlit/secrets.example.toml` and paste in your bucket name plus the
-contents of that JSON key.
+There is no `.env` there, so the settings go in **Secrets** (copy
+`.streamlit/secrets.example.toml`), with the **publishable** key:
 
 ```toml
-GCS_BUCKET = "your-bucket-name"
+SUPABASE_BUCKET = "tables"
 
-[connections.gcs]
-type = "service_account"
-project_id = "xxx"
-private_key = "-----BEGIN PRIVATE KEY-----\nxxx\n-----END PRIVATE KEY-----\n"
-client_email = "xxx"
-# ... every other field from the JSON, same names
+[connections.supabase]
+SUPABASE_URL = "https://your-project.supabase.co"
+SUPABASE_KEY = "sb_publishable_xxxx"
 ```
 
-The field names under `[connections.gcs]` are exactly the keys in the downloaded
-JSON, so it is a straight copy-paste
-([Streamlit's GCS guide](https://docs.streamlit.io/develop/tutorials/databases/gcs)).
-For a read-only dashboard, use a second service account with **Storage Object
-Viewer** instead — then a leaked dashboard key can't modify your data.
-
-Credentials are resolved first-hit-wins: `GCS_KEY_FILE` → `[connections.gcs]` in
-secrets → Application Default Credentials. If none of them work, `make doctor`
-tells you what to check.
+Settings resolve field by field: `.env` first, then Streamlit secrets. If the
+bucket can't be listed, `make doctor` says which setting to look at — it reports
+where each value is set, never the value itself.
 
 ### Refreshing the data on a schedule
 
@@ -584,9 +594,9 @@ Add three repository secrets under **Settings → Secrets and variables → Acti
 
 | Secret | Value |
 |---|---|
-| `GCS_BUCKET` | your bucket name |
-| `GCS_PROJECT` | your GCP project id |
-| `GCP_SA_KEY` | the **entire** contents of the writer's JSON key file |
+| `SUPABASE_URL` | your project URL |
+| `SUPABASE_SECRET_KEY` | the **secret** key — the job uploads |
+| `SUPABASE_BUCKET` | `tables` |
 
 Then add `.github/workflows/refresh.yml`:
 
@@ -605,10 +615,10 @@ jobs:
   refresh:
     runs-on: ubuntu-latest
     env:
-      GCS_BUCKET: ${{ secrets.GCS_BUCKET }}
-      GCS_PROJECT: ${{ secrets.GCS_PROJECT }}
-      GCS_KEY_FILE: cloud-key.json
-      GCS_UPLOAD: "true"
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+      SUPABASE_BUCKET: ${{ secrets.SUPABASE_BUCKET }}
+      SUPABASE_UPLOAD: "true"
 
     steps:
       - uses: actions/checkout@v5
@@ -623,21 +633,13 @@ jobs:
 
       - run: uv sync --frozen
       - run: make notebook-kernel
-
-      # Recreate the key file the runner needs. Quoting the secret through an
-      # env var (not inline) keeps the JSON intact and out of the command line.
-      - name: Write the service-account key
-        env:
-          GCP_SA_KEY: ${{ secrets.GCP_SA_KEY }}
-        run: printf '%s' "$GCP_SA_KEY" > cloud-key.json
-
       - run: make pipeline      # SSB -> tables -> upload
 ```
 
 That is the same `make pipeline` you run locally; the only difference is
-`GCS_UPLOAD=true`. The runner is thrown away afterwards, so the key file goes
-with it. Note that **the writer key needs Storage Object Admin** — the read-only
-key you gave the dashboard cannot upload.
+`SUPABASE_UPLOAD=true`. The secrets reach the job as environment variables, so
+there is no key file to write or clean up. The publishable key you gave the
+dashboard **cannot** upload — the job needs the secret one.
 
 ---
 
@@ -649,11 +651,12 @@ key you gave the dashboard cannot upload.
 | `make app` | run the dashboard | `APP_ICON` | 📦 |
 | `make pipeline` | the whole ETL | `RAW_DIR` / `TABLES_DIR` | `02_data/raw` / `02_data/tables` |
 | `make ingestion` | fetch raw data | `FILE_FORMAT` | `csv` |
-| `make transform` | raw → tables | `GCS_BUCKET` | *(empty — stays local)* |
-| `make notebooks` | run notebooks (SSB) | `GCS_PREFIX` | *(empty)* |
-| `make report` | show sources/tables/pages | `GCS_PROJECT` | *(empty)* |
-| `make doctor` | check config + credentials | `GCS_KEY_FILE` | *(empty)* |
-| `make ci` | compile + render pages | `GCS_UPLOAD` | `false` |
+| `make transform` | raw → tables | `SUPABASE_BUCKET` | *(empty — stays local)* |
+| `make notebooks` | run notebooks (SSB) | `SUPABASE_PREFIX` | *(empty)* |
+| `make report` | show sources/tables/pages | `SUPABASE_URL` | *(empty)* |
+| `make doctor` | check config + credentials | `SUPABASE_KEY` | *(empty)* |
+| `make upload` | push local tables to the bucket | | |
+| `make ci` | compile + render pages | `SUPABASE_UPLOAD` | `false` |
 
 Only `backend/config.py` reads the environment, and every value has a working
 default — an empty `.env` is valid, which is why there isn't one in the repo.
