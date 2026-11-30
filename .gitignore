@@ -6,10 +6,10 @@
 **/__pycache__/
 *.py[cod]
 
-# Credentials — never commit service-account keys or app secrets.
-# Every .json is ignored, because that is the shape a Google key arrives in
-# (cloud-key.json, my-project-abc123.json, ...). Add an explicit exception
-# below if you ever need a JSON file in the repo.
+# Credentials — never commit keys or app secrets. Supabase keys live in .env
+# and secrets.toml (both ignored). Every .json is ignored too, because that is
+# the shape downloaded keys arrive in (an old cloud-key.json, ...). Add an
+# explicit exception below if you ever need a JSON file in the repo.
 *.json
 !.devcontainer/devcontainer.json
 
