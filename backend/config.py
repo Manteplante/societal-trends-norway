@@ -41,9 +41,10 @@ TABLES_DIR = _dir("TABLES_DIR", "02_data/tables")  # what the app reads
 #   xlsx     only when a human needs to open it in Excel
 FILE_FORMAT = _text("FILE_FORMAT", "csv").strip(".").lower()
 
-# Google Cloud Storage — optional. Leave GCS_BUCKET empty to stay entirely local.
-GCS_BUCKET = _text("GCS_BUCKET")
-GCS_PREFIX = _text("GCS_PREFIX").strip("/")
-GCS_PROJECT = _text("GCS_PROJECT")
-GCS_KEY_FILE = _text("GCS_KEY_FILE")
-GCS_UPLOAD = _flag("GCS_UPLOAD")  # upload tables after writing them locally
+# Supabase Storage — optional. Leave SUPABASE_BUCKET empty to stay entirely local.
+# URL and key may instead come from [connections.supabase] in Streamlit secrets.
+SUPABASE_URL = _text("SUPABASE_URL")
+SUPABASE_KEY = _text("SUPABASE_KEY")  # publishable for the app, secret for uploads
+SUPABASE_BUCKET = _text("SUPABASE_BUCKET")
+SUPABASE_PREFIX = _text("SUPABASE_PREFIX").strip("/")
+SUPABASE_UPLOAD = _flag("SUPABASE_UPLOAD")  # upload tables after writing them locally
