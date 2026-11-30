@@ -3,10 +3,11 @@
 Pages draw with `plotly.express`; this module only decides how the result
 looks, so a change here lands on every chart at once.
 
-The eight hues are a validated categorical order: on this app's white surface
-(`.streamlit/config.toml` pins a light theme) they clear the colour-vision
-separation, lightness and chroma checks on adjacent pairs. Two consequences
-the pages have to honour:
+The eight hues are a validated categorical order: they clear the colour-vision
+separation, lightness and chroma checks on adjacent pairs. Charts sit on the
+app's warm paper (`SURFACE`, = `backgroundColor` in `.streamlit/config.toml`,
+which pins a light theme; `05_tests/test_theme.py` keeps them equal). Two
+consequences the pages have to honour:
 
 - **Hues are assigned in order and never cycled.** A ninth series would repeat
   the first hue, so pages cap their series count at `SERIES_LIMIT`. Pass
@@ -15,7 +16,8 @@ the pages have to honour:
   so a longer list silently wraps back to the first hue. Keeping the list
   stable is also what stops a filter from repainting the series that survive
   it — colour follows the entity, not its rank.
-- **Three hues sit below 3:1 contrast against white.** That is legal only with
+- **Three hues sit below 3:1 contrast against the paper** (aqua 2.65, yellow
+  2.04, magenta 2.54 on #faf8f4 — the same three as on white). That is legal only with
   relief — the reader must be able to get the numbers without the colour. Every
   page keeps its table reachable in the "Vis data" expander for that reason;
   don't remove it.
@@ -38,11 +40,14 @@ PALETTE = [
 
 SERIES_LIMIT = len(PALETTE)
 
-SURFACE = "#ffffff"
-GRID = "#f0efec"
-AXIS = "#e6e5e1"
-INK = "#0b0b0b"
-INK_MUTED = "#52514e"
+# The anthropology web app's tokens. INK_MUTED is darker than its #7a736a
+# (4.41:1 here) so 13px tick labels clear 4.5:1 — it measures 5.18:1.
+SURFACE = "#faf8f4"  # paper
+GRID = "#efeae1"
+AXIS = "#e7e1d7"  # hairline
+INK = "#2a2723"
+INK_MUTED = "#6f685f"
+HEADING_FONT = "Fraunces, Georgia, serif"  # served by the app, see config.toml
 
 
 def _floats(values) -> list[float]:
@@ -98,7 +103,7 @@ def style(fig, *, area: bool = False, max_xticks: Optional[int] = None):
         plot_bgcolor=SURFACE,
         paper_bgcolor=SURFACE,
         font=dict(color=INK_MUTED, size=13),
-        title=dict(font=dict(color=INK, size=17), x=0, xanchor="left"),
+        title=dict(font=dict(color=INK, size=19, family=HEADING_FONT, weight=450), x=0, xanchor="left"),
         # Legend above the plot, so identity is never carried by colour alone.
         # A lone series needs no legend box — the title already names it.
         showlegend=len(fig.data) > 1,

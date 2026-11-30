@@ -10,9 +10,13 @@ import streamlit as st
 from backend import charts
 from backend import regions
 from backend import storage
+from backend import ui
 
-st.header("🛏️ Sykehjemsbeboere")
-st.caption("SSB 12292 — Institusjon: sykehjemsbeboere (antall), etter region og år.")
+ui.page_head(
+    "🛏️ Sykehjemsbeboere",
+    eyebrow="SSB 12292",
+    lead="Institusjon: sykehjemsbeboere (antall), etter region og år.",
+)
 
 df = storage.load("sykehjemsbeboere")
 

@@ -1,16 +1,44 @@
-# Customize this theme block for your project — these are Streamlit's own defaults.
+# The app's look: the design tokens of the Norwegian anthropology web app (warm paper and
+# card, terracotta accent, Fraunces headings). backend/charts.py draws on the same surface
+# with the same palette; 05_tests/test_theme.py keeps the two in sync.
+
 [theme]
-primaryColor = "#FF4B4B"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F0F2F6"
-textColor = "#262730"
-font = "sans serif"
+base = "light"
+primaryColor = "#9a5236"              # accent
+backgroundColor = "#faf8f4"           # paper — must equal charts.SURFACE
+secondaryBackgroundColor = "#f5f1ea"  # quiet fill behind widgets
+textColor = "#2a2723"
+linkColor = "#9a5236"
+borderColor = "#e7e1d7"               # hairline
+redColor = "#a4262c"
+font = "sans-serif"
+headingFont = "Fraunces, Georgia, serif"
+headingFontWeights = [340, 500, 500, 500, 500, 500]
+baseRadius = "0.625rem"
+buttonRadius = "full"
+dataframeHeaderBackgroundColor = "#f5f1ea"
+# = charts.PALETTE, same order: hues are assigned in order and never cycled.
+chartCategoricalColors = [
+  "#2a78d6", "#eb6834", "#1baf7a", "#eda100",
+  "#e87ba4", "#008300", "#4a3aa7", "#e34948",
+]
+
+# Fraunces (SIL Open Font License, static/fonts/LICENSE), served by the app itself.
+[[theme.fontFaces]]
+family = "Fraunces"
+url = "app/static/fonts/fraunces-latin-wght-normal.woff2"
+weight = "100 900"
+style = "normal"
+
+[theme.sidebar]
+backgroundColor = "#fffdf9"           # card
 
 [client]
 showErrorDetails = true
 
 [server]
 headless = true
+enableStaticServing = true            # static/ at app/static/ — the font above
 
 [logger]
 level = "info"

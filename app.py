@@ -13,6 +13,7 @@ from pathlib import Path
 import streamlit as st
 
 from backend import config
+from backend import ui
 
 ROOT = Path(__file__).resolve().parent
 
@@ -21,6 +22,7 @@ st.set_page_config(
     page_icon=config.APP_ICON,
     layout="wide",
 )
+ui.style()
 
 
 def title_of(path: Path) -> str:

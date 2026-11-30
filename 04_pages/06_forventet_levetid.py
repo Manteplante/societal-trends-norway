@@ -9,6 +9,7 @@ import streamlit as st
 
 from backend import charts
 from backend import storage
+from backend import ui
 
 # Alder x = 0 — forventet levealder ved fødsel. Matched on the label, not on
 # `AlderX_code`: that column is pure digits, so csv reads it back as an int
@@ -16,8 +17,11 @@ from backend import storage
 # nothing in one of the two formats.
 VED_FODSEL = "0 år"
 
-st.header("📉 Forventet levetid")
-st.caption("SSB 07902 — forventet gjenstående levetid ved alder x, etter kjønn.")
+ui.page_head(
+    "📉 Forventet levetid",
+    eyebrow="SSB 07902",
+    lead="Forventet gjenstående levetid ved alder x, etter kjønn.",
+)
 
 df = storage.load("forventet_gjenstaende_levetid")
 

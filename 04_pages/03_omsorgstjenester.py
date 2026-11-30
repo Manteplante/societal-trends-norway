@@ -9,12 +9,16 @@ import streamlit as st
 
 from backend import charts
 from backend import storage
+from backend import ui
 
 REGION = "KOKkommuneregion0000"
 LEVELS = ("Landet", "Fylke", "Kommune")
 
-st.header("🏥 Omsorgstjenester")
-st.caption("SSB 12292 — hjemmetjenestebrukere med omfattende bistandsbehov, etter aldersgruppe.")
+ui.page_head(
+    "🏥 Omsorgstjenester",
+    eyebrow="SSB 12292",
+    lead="Hjemmetjenestebrukere med omfattende bistandsbehov, etter aldersgruppe.",
+)
 
 df = storage.load("omsorg_bistandsbehov")
 

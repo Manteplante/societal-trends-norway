@@ -11,9 +11,13 @@ import streamlit as st
 from backend import charts
 from backend import regions
 from backend import storage
+from backend import ui
 
-st.header("👨‍👩‍👧 Familier")
-st.caption("SSB 06083 — familier, etter region, år og familietype.")
+ui.page_head(
+    "👨‍👩‍👧 Familier",
+    eyebrow="SSB 06083",
+    lead="Familier, etter region, år og familietype.",
+)
 
 df = storage.load("familier_familietype")
 
