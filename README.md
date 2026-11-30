@@ -277,6 +277,7 @@ would both be good directions.
 | `backend/transform.py` | Turn `02_data/raw/` files into tables |
 | `04_pages/*.py` | Draw the charts |
 | `backend/charts.py` | The palette and layout every chart shares |
+| `.streamlit/config.toml` + `backend/ui.py` | The look: colours, Fraunces headings (`static/fonts/`), the page masthead |
 
 The pipeline runs those in order:
 
@@ -363,9 +364,9 @@ Three steps: load, guard, draw.
 
 ```python
 # 04_pages/07_something.py
-from backend import charts, storage
+from backend import charts, storage, ui
 
-st.header("🏷️ Something")
+ui.page_head("🏷️ Something", eyebrow="SSB 12345", lead="One line on what this shows.")
 
 df = storage.load("my_table")             # the name the notebook saved
 
@@ -404,9 +405,11 @@ st.plotly_chart(charts.style(px.line(df, x="year", y="value", color="Kjonn",
                 width="stretch")
 ```
 
-`PALETTE` is a fixed eight-hue categorical order, validated against the app's
-white surface for colour-vision separation, lightness and chroma. Three rules
-come with it:
+`PALETTE` is a fixed eight-hue categorical order, validated for colour-vision
+separation, lightness and chroma on a light surface. Charts sit on the app's
+warm paper (`charts.SURFACE`, `#faf8f4`), which is also `backgroundColor` in
+`.streamlit/config.toml` (`test_theme.py` keeps them equal, along with
+`chartCategoricalColors`). Three rules come with it:
 
 - **Hues are assigned in order and never cycled.** A ninth series would repeat
   the first hue, so pages cap at `charts.SERIES_LIMIT` (or make the dimension a
@@ -415,7 +418,8 @@ come with it:
 - **Pass `category_orders` as well as the sequence.** Plotly maps colour by
   position in that list, so a longer list silently wraps — and a stable list is
   what stops a filter from repainting the series that survive it.
-- **Three of the eight hues sit below 3:1 contrast on white.** That is legal
+- **Three of the eight hues sit below 3:1 contrast on the paper** (aqua,
+  yellow, magenta — the same three as on white). That is legal
   only if the numbers are reachable without colour, which is why every page
   keeps its table in a "Vis data" expander. Don't remove it.
 

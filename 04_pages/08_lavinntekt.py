@@ -11,16 +11,20 @@ import streamlit as st
 from backend import charts
 from backend import regions
 from backend import storage
+from backend import ui
 
 MEASURES = {
     "Andel (%)": ("andel_eu60", "Andel under 60 % av median"),
     "Antall personer (ca.)": ("antall_eu60", "Personer under 60 % av median"),
 }
 
-st.header("💰 Lavinntekt")
-st.caption(
-    "SSB 06947 — personer i privathusholdninger med inntekt under 60 % av "
-    "medianinntekten (EU-skala), etter region og år."
+ui.page_head(
+    "💰 Lavinntekt",
+    eyebrow="SSB 06947",
+    lead=(
+        "Personer i privathusholdninger med inntekt under 60 % av "
+        "medianinntekten (EU-skala), etter region og år."
+    ),
 )
 
 df = storage.load("lavinntekt_eu60")

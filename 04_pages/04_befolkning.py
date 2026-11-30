@@ -8,11 +8,15 @@ import streamlit as st
 
 from backend import charts
 from backend import storage
+from backend import ui
 
 TOTAL = "999B"  # SSB's "Alle" band — the total, not a slice of the stack
 
-st.header("👥 Befolkning")
-st.caption("SSB 05810 — aldersgrupper og kjønnsfordeling i hele befolkningen.")
+ui.page_head(
+    "👥 Befolkning",
+    eyebrow="SSB 05810",
+    lead="Aldersgrupper og kjønnsfordeling i hele befolkningen.",
+)
 
 df = storage.load("befolkning_aldersgrupper")
 

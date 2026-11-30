@@ -13,12 +13,16 @@ from plotly.subplots import make_subplots
 from backend import charts
 from backend import regions
 from backend import storage
+from backend import ui
 
 NATURAL = {"levendefodte": "Levendefødte", "dode": "Døde", "fodselsoverskudd": "Fødselsoverskudd"}
 MOVES = {"innflyttinger": "Innflyttinger", "utflyttinger": "Utflyttinger", "folketilvekst": "Folketilvekst"}
 
-st.header("🔄 Befolkningsendringer")
-st.caption("SSB 06913 — befolkning og endringer, etter region og år.")
+ui.page_head(
+    "🔄 Befolkningsendringer",
+    eyebrow="SSB 06913",
+    lead="Befolkning og endringer, etter region og år.",
+)
 
 df = storage.load("befolkning_endringer")
 

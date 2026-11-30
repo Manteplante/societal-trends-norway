@@ -4,9 +4,16 @@ import streamlit as st
 
 from backend import config
 from backend import storage
+from backend import ui
 
-st.title(f"{config.APP_ICON} {config.APP_NAME}")
-st.caption("A Streamlit app showcasing societal trends in Norway. Built with the `streamlit-template` and ssb python wrapper.")
+ui.page_head(
+    f"{config.APP_ICON} {config.APP_NAME}",
+    eyebrow="Samfunnstrender i Norge",
+    lead=(
+        "A Streamlit app showcasing societal trends in Norway. Built with the "
+        "streamlit-template and ssb python wrapper."
+    ),
+)
 
 frontpage = config.ROOT / "assets" / "frontpage.png"
 if frontpage.exists():

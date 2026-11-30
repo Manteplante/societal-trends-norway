@@ -140,8 +140,9 @@ import plotly.express as px
 import streamlit as st
 
 from backend import storage
+from backend import ui
 
-st.header("🏷️ Categories")
+ui.page_head("🏷️ Categories", eyebrow="SSB 12345", lead="One line on what this shows.")
 
 df = storage.load("totals")                    # 1. load, by name
 
@@ -155,8 +156,12 @@ st.dataframe(df, width="stretch", hide_index=True)
 
 Keep pages visually consistent with the existing ones:
 
-- `st.header("<emoji> <Title>")` at the top; **never** `st.set_page_config`
-  (`app.py` owns it, calling it twice is an error).
+- `ui.page_head("<emoji> <Title>", eyebrow="SSB <table>", lead="…")` at the
+  top, not `st.header`; **never** `st.set_page_config` (`app.py` owns it,
+  calling it twice is an error).
+- The look (warm paper, terracotta accent, Fraunces headings) lives in
+  `.streamlit/config.toml` and `backend/charts.py`; `05_tests/test_theme.py`
+  keeps their surface and palette equal. Change both, never one.
 - Charts with `plotly.express` + `st.plotly_chart(..., width="stretch")`.
 - Tables with `st.dataframe(..., width="stretch", hide_index=True)`.
 - Filters in the sidebar (`st.sidebar.multiselect`), and only when the data has

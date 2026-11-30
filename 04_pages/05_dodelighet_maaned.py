@@ -10,9 +10,13 @@ import streamlit as st
 
 from backend import charts
 from backend import storage
+from backend import ui
 
-st.header("⚰️ Døde per måned")
-st.caption("SSB 14657 — foreløpige månedstall, etter kjønn og tiårig aldersgruppe.")
+ui.page_head(
+    "⚰️ Døde per måned",
+    eyebrow="SSB 14657",
+    lead="Foreløpige månedstall, etter kjønn og tiårig aldersgruppe.",
+)
 
 df = storage.load("dode_per_maaned")
 
