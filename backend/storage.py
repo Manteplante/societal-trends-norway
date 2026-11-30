@@ -1,4 +1,4 @@
-"""Tables in, tables out — from a local folder or a GCS bucket, same calls.
+"""Tables in, tables out — from a local folder or a Supabase Storage bucket, same calls.
 
     load("sales")        -> DataFrame, empty if it isn't there (any of the 3 formats)
     save("sales", df)    -> writes 02_data/tables/sales.<csv|parquet|xlsx>
@@ -25,9 +25,9 @@ import pandas as pd
 from . import config
 
 try:
-    import gcsfs
+    from supabase import create_client
 except Exception:
-    gcsfs = None
+    create_client = None
 
 
 # ── Streamlit niceties, optional ──────────────────────────────────────────────
@@ -112,18 +112,30 @@ def _secret(key: str) -> str:
         return ""
 
 
+def _connection_secret(key: str) -> str:
+    """A field of [connections.supabase] in Streamlit secrets — the layout of
+    https://docs.streamlit.io/develop/tutorials/databases/supabase."""
+    try:
+        import streamlit as st
+
+        value = st.secrets["connections"]["supabase"].get(key)
+        return value.strip() if isinstance(value, str) else ""
+    except Exception:
+        return ""
+
+
 # ── Where the tables live ─────────────────────────────────────────────────────
 
 def _bucket() -> str:
-    return config.GCS_BUCKET or _secret("GCS_BUCKET")
+    return config.SUPABASE_BUCKET or _secret("SUPABASE_BUCKET")
 
 
 def _prefix() -> str:
-    return (config.GCS_PREFIX or _secret("GCS_PREFIX")).strip("/")
+    return (config.SUPABASE_PREFIX or _secret("SUPABASE_PREFIX")).strip("/")
 
 
 def remote() -> bool:
-    """True when a bucket is configured, i.e. the app reads from GCS."""
+    """True when a bucket is configured, i.e. the app reads from Supabase Storage."""
     return bool(_bucket())
 
 
@@ -132,112 +144,121 @@ def describe() -> str:
     return _uri("").rstrip("/") if remote() else str(config.TABLES_DIR)
 
 
+def _path(filename: str) -> str:
+    """An object's path inside the bucket: the prefix, then the filename."""
+    return "/".join(p for p in (_prefix(), filename.strip("/")) if p)
+
+
 def _uri(filename: str) -> str:
-    parts = [p for p in (_prefix(), filename.strip("/")) if p]
-    return f"gs://{_bucket()}/{'/'.join(parts)}"
+    return f"supabase://{_bucket()}/{_path(filename)}"
 
 
-_FS: Optional[Any] = None
-_FS_RESOLVED = False
+def _credentials() -> tuple[str, str, str]:
+    """(url, key, where the key came from): env/.env first, then secrets."""
+    url = config.SUPABASE_URL or _connection_secret("SUPABASE_URL")
+    if config.SUPABASE_KEY:
+        return url, config.SUPABASE_KEY, "env/.env"
+    key = _connection_secret("SUPABASE_KEY")
+    return url, key, "[connections.supabase] in Streamlit secrets" if key else "none"
 
-# Where the credentials came from, and why they failed — recorded for
-# `diagnose()`. Only ever holds descriptions, never a credential value.
+
+_STORE: Optional[Any] = None
+_STORE_RESOLVED = False
+
+# Where the key came from, and why the client could not be built — recorded
+# for `diagnose()`. Only ever holds descriptions, never a credential value.
 _CRED_SOURCE = "not resolved yet"
 _AUTH_ERROR = ""
 
+LIST_PAGE = 1000  # Supabase lists 100 objects by default; page explicitly
+CONTENT_TYPES = {
+    ".csv": "text/csv",
+    ".parquet": "application/vnd.apache.parquet",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".xls": "application/vnd.ms-excel",
+    ".png": "image/png",
+}
 
-def _fs() -> Optional[Any]:
-    """The GCS filesystem, or None if unavailable. Built once, then reused."""
-    global _FS, _FS_RESOLVED, _CRED_SOURCE, _AUTH_ERROR
-    if _FS_RESOLVED:
-        return _FS
 
-    _FS_RESOLVED = True
-    if gcsfs is None:
-        _CRED_SOURCE, _AUTH_ERROR = "none", "the gcsfs package is not installed"
+def _store() -> Optional[Any]:
+    """The bucket's file API, or None if unavailable. Built once, then reused."""
+    global _STORE, _STORE_RESOLVED, _CRED_SOURCE, _AUTH_ERROR
+    if _STORE_RESOLVED:
+        return _STORE
+
+    _STORE_RESOLVED = True
+    if create_client is None:
+        _CRED_SOURCE, _AUTH_ERROR = "none", "the supabase package is not installed"
         return None
     if not remote():
         _CRED_SOURCE, _AUTH_ERROR = "none", "no bucket configured — staying local"
         return None
 
-    # Credentials, in order: the downloaded JSON key file, a [connections.gcs]
-    # secrets section (Streamlit's documented layout — the same fields as that
-    # JSON), then whatever ambient credentials the platform provides.
-    # The key file is only used when it is actually there, so leaving
-    # GCS_KEY_FILE set in .env never blocks the secrets path.
-    token: Any = None
-    if (path := key_file_path()) is not None and path.exists():
-        token, _CRED_SOURCE = str(path), f"key file {path}"
-
-    if token is None:
-        try:
-            import streamlit as st
-
-            token = dict(st.secrets["connections"]["gcs"]) or None
-            if token:
-                _CRED_SOURCE = "[connections.gcs] in Streamlit secrets"
-        except Exception:
-            token = None
-    if token is None:
-        token = "google_default"
-        _CRED_SOURCE = "Application Default Credentials"
-
-    if isinstance(token, dict) and isinstance(token.get("private_key"), str):
-        token["private_key"] = token["private_key"].replace("\\n", "\n")
+    url, key, _CRED_SOURCE = _credentials()
+    if not url or not key:
+        _AUTH_ERROR = "SUPABASE_URL or SUPABASE_KEY is missing"
+        print("[storage] Supabase URL or key missing; reads return empty. Run `make doctor`.")
+        return None
 
     try:
-        _FS = gcsfs.GCSFileSystem(token=token, project=config.GCS_PROJECT or None)
+        _STORE = create_client(url, key).storage.from_(_bucket())
         _AUTH_ERROR = ""
     except Exception:
         # The library's message is deliberately NOT passed through: it was
         # handed the credential and could quote it back. `make doctor` says
         # what to check instead.
-        _AUTH_ERROR = "could not authenticate"
-        print("[storage] GCS authentication failed; reads return empty. Run `make doctor`.")
-        _FS = None
-    return _FS
+        _AUTH_ERROR = "could not create the Supabase client"
+        print("[storage] Supabase client could not be created; reads return empty. Run `make doctor`.")
+        _STORE = None
+    return _STORE
 
 
-def key_file_path() -> Optional[Path]:
-    """Absolute path GCS_KEY_FILE resolves to, or None when it is unset."""
-    if not config.GCS_KEY_FILE:
-        return None
-    path = Path(config.GCS_KEY_FILE).expanduser()
-    return path if path.is_absolute() else config.ROOT / path
+def _list_names(store) -> list[str]:
+    """Every object name under the prefix, paging past Supabase's list limit."""
+    names: list[str] = []
+    offset = 0
+    while True:
+        page = store.list(_prefix() or None, {"limit": LIST_PAGE, "offset": offset})
+        # Folders come back with id None; only real objects are tables.
+        names += [item["name"] for item in page if item.get("id") and item.get("name")]
+        if len(page) < LIST_PAGE:
+            return names
+        offset += LIST_PAGE
 
 
 def ready() -> bool:
-    """True when a bucket is configured *and* its credentials actually worked."""
-    return _fs() is not None
+    """True when a bucket is configured *and* listing it actually works."""
+    store = _store()
+    if store is None:
+        return False
+    try:
+        store.list(_prefix() or None, {"limit": 1})
+        return True
+    except Exception:
+        return False
 
 
 # ── Diagnostics ───────────────────────────────────────────────────────────────
 # Deliberately generic about credentials. Nothing here reads, formats or echoes
-# a credential value, and no message from the GCS library is passed through —
-# that way there is no leak to reason about. The output says what to check, not
-# what your key contains, and is safe to paste into an issue or a CI log.
+# a credential value — not the key, not the project URL — and no message from
+# the Supabase library is passed through. That way there is no leak to reason
+# about: the output says what to check, and is safe to paste into an issue or
+# a CI log.
 
 def _credential_sources() -> list[str]:
-    """Which credential sources are present — presence only, never content."""
-    lines = []
+    """Where the URL and key are set — presence only, never content."""
+    def where(name: str) -> str:
+        if getattr(config, name):
+            return "set in env/.env"
+        if _connection_secret(name):
+            return "set in [connections.supabase] (Streamlit secrets)"
+        return "NOT SET"
 
-    path = key_file_path()
-    if path is None:
-        lines.append("      key file:              GCS_KEY_FILE is unset")
-    elif path.exists():
-        lines.append(f"      key file:              found at {path}")
-    else:
-        lines.append(f"      key file:              NOT FOUND at {path}")
-
-    try:
-        import streamlit as st
-
-        present = bool(dict(st.secrets["connections"]["gcs"]))
-    except Exception:
-        present = False
-    lines.append(f"      Streamlit secrets:     [connections.gcs] {'present' if present else 'not present'}")
-    lines.append("      default credentials:   used only if neither of the above works")
-    return lines
+    return [
+        f"      SUPABASE_URL:          {where('SUPABASE_URL')}",
+        f"      SUPABASE_KEY:          {where('SUPABASE_KEY')}",
+        "      env/.env wins over Streamlit secrets, field by field.",
+    ]
 
 
 def diagnose() -> list[str]:
@@ -245,45 +266,46 @@ def diagnose() -> list[str]:
     lines: list[str] = ["Configuration", ""]
 
     try:
-        lines.append(f"  \u2713 FILE_FORMAT={config.FILE_FORMAT} (writes {data_suffix()})")
+        lines.append(f"  ✓ FILE_FORMAT={config.FILE_FORMAT} (writes {data_suffix()})")
     except ValueError as exc:
-        lines.append(f"  \u2717 {exc}")
+        lines.append(f"  ✗ {exc}")
 
     for label, folder in (("RAW_DIR", config.RAW_DIR), ("TABLES_DIR", config.TABLES_DIR)):
-        mark = "\u2713" if folder.is_dir() else "\u2717"
-        note = "" if folder.is_dir() else "  (missing \u2014 created on first write)"
+        mark = "✓" if folder.is_dir() else "✗"
+        note = "" if folder.is_dir() else "  (missing — created on first write)"
         lines.append(f"  {mark} {label}={folder}{note}")
 
-    lines += ["", "Google Cloud Storage", ""]
+    lines += ["", "Supabase Storage", ""]
 
     if not remote():
-        lines += ["  \u2014 GCS_BUCKET is empty, so everything stays local.",
+        lines += ["  — SUPABASE_BUCKET is empty, so everything stays local.",
                   f"    The app reads {config.TABLES_DIR}."]
-        if config.GCS_UPLOAD:
-            lines.append("  \u2717 GCS_UPLOAD=true with no bucket \u2014 the pipeline will raise on write.")
+        if config.SUPABASE_UPLOAD:
+            lines.append("  ✗ SUPABASE_UPLOAD=true with no bucket — the pipeline will raise on write.")
         return lines
 
-    source = "env/.env" if config.GCS_BUCKET else "Streamlit secrets"
-    lines += [f"  \u2713 bucket: {_bucket()}   (from {source})",
-              f"    prefix:  {_prefix() or '(none \u2014 objects at bucket root)'}",
-              f"    upload:  GCS_UPLOAD={config.GCS_UPLOAD}"]
-    if not config.GCS_PROJECT:
-        lines.append("    note:    GCS_PROJECT is unset; gcsfs warns but object access still works.")
+    source = "env/.env" if config.SUPABASE_BUCKET else "Streamlit secrets"
+    lines += [f"  ✓ bucket: {_bucket()}   (from {source})",
+              f"    prefix:  {_prefix() or '(none — objects at bucket root)'}",
+              f"    upload:  SUPABASE_UPLOAD={config.SUPABASE_UPLOAD}"]
 
-    lines += ["", "  Credentials are tried in order:"] + _credential_sources()
+    lines += ["", "  Credentials:"] + _credential_sources()
 
     if ready():
-        lines += ["", "  \u2713 connection working.",
+        lines += ["", "  ✓ connection working.",
                   f"    tables visible remotely: {', '.join(tables()) or 'none'}"]
         return lines
 
-    lines += ["", "  \u2717 could not connect with any of them.", "",
+    lines += ["", f"  ✗ could not list the bucket ({_AUTH_ERROR or 'the request failed'}).", "",
               "    Things to check, commonest first:",
-              "      \u2022 the key file is the complete JSON you downloaded, not a truncated copy",
-              "      \u2022 the service account has access to this bucket (Storage Object Viewer",
-              "        to read, Storage Object Admin to upload)",
-              "      \u2022 the bucket name and prefix are spelled correctly",
-              "      \u2022 in a deployed app, secrets are saved under [connections.gcs]",
+              "      • SUPABASE_URL is the project URL (https://<project>.supabase.co),",
+              "        not the dashboard address",
+              "      • SUPABASE_KEY is a key of this project: the publishable key for the",
+              "        app, the secret key for uploads",
+              "      • with the publishable key, a SELECT policy on storage.objects lets",
+              "        it read this bucket (see README, Supabase Storage)",
+              "      • the bucket name and prefix are spelled correctly",
+              "      • in a deployed app, URL and key are saved under [connections.supabase]",
               "",
               "    Reads soft-fail, so the dashboard looks empty rather than erroring."]
     return lines
@@ -336,11 +358,10 @@ def _find(name: str, suffixes: tuple[str, ...]) -> str:
 def _read(filename: str, parse, default):
     try:
         if remote():
-            fs = _fs()
-            if fs is None:
+            store = _store()
+            if store is None:
                 return default
-            with fs.open(_uri(filename), "rb") as handle:
-                return parse(handle)
+            return parse(io.BytesIO(store.download(_path(filename))))
 
         path = config.TABLES_DIR / filename
         if not path.exists():
@@ -372,10 +393,10 @@ def _entries() -> list[str]:
     """Every filename where the tables live, local folder or bucket."""
     try:
         if remote():
-            fs = _fs()
-            if fs is None:
+            store = _store()
+            if store is None:
                 return []
-            found = fs.ls(_uri(""), detail=False)
+            found = _list_names(store)
         else:
             if not config.TABLES_DIR.is_dir():
                 return []
@@ -389,7 +410,7 @@ def _entries() -> list[str]:
 # ── Writing ───────────────────────────────────────────────────────────────────
 
 def save(name: str, df: pd.DataFrame) -> Path:
-    """Write a table locally in FILE_FORMAT, and upload it when GCS_UPLOAD is on."""
+    """Write a table locally in FILE_FORMAT, and upload it when SUPABASE_UPLOAD is on."""
     suffix = data_suffix()
     path = _write(f"{name}{suffix}", _frame_bytes(df, suffix))
     print(f"[storage] {path.name}: {len(df):,} rows")
@@ -397,7 +418,7 @@ def save(name: str, df: pd.DataFrame) -> Path:
 
 
 def save_figure(name: str, fig, dpi: int = 150) -> Path:
-    """Write a Matplotlib figure as PNG, and upload it when GCS_UPLOAD is on."""
+    """Write a Matplotlib figure as PNG, and upload it when SUPABASE_UPLOAD is on."""
     buffer = io.BytesIO()
     fig.savefig(buffer, format="png", dpi=dpi, bbox_inches="tight")
     path = _write(f"{name}.png", buffer.getvalue())
@@ -410,14 +431,55 @@ def _write(filename: str, payload: bytes) -> Path:
     path = config.TABLES_DIR / filename
     path.write_bytes(payload)
 
-    if config.GCS_UPLOAD:
+    if config.SUPABASE_UPLOAD:
         if not _bucket():
-            raise RuntimeError("GCS_UPLOAD is on but GCS_BUCKET is empty.")
-        fs = _fs()
-        if fs is None:
-            raise RuntimeError(f"GCS_UPLOAD is on but GCS is unreachable for {filename}.")
-        destination = _uri(filename)
-        fs.put(str(path), destination)
-        print(f"[storage] uploaded {destination}")
+            raise RuntimeError("SUPABASE_UPLOAD is on but SUPABASE_BUCKET is empty.")
+        _upload(filename, payload)
 
     return path
+
+
+def upload_all() -> list[str]:
+    """Push every table and figure in TABLES_DIR to the bucket (`make upload`).
+
+    For moving existing local tables into a bucket without re-running the
+    pipeline. A write like any other: raises when there is no bucket or an
+    upload fails.
+    """
+    if not _bucket():
+        raise RuntimeError("SUPABASE_BUCKET is empty — nothing to upload to.")
+    if not config.TABLES_DIR.is_dir():
+        return []
+
+    suffixes = DATA_SUFFIXES + (".png",)
+    uploaded = []
+    for path in sorted(config.TABLES_DIR.iterdir()):
+        if path.is_file() and path.suffix.lower() in suffixes:
+            _upload(path.name, path.read_bytes())
+            uploaded.append(path.name)
+    print(f"[storage] {len(uploaded)} file(s) uploaded to {describe()}")
+    return uploaded
+
+
+def _upload(filename: str, payload: bytes) -> None:
+    """Put one file in the bucket, replacing what is there. Raises on any failure."""
+    store = _store()
+    if store is None:
+        raise RuntimeError(
+            f"Supabase Storage is unreachable for {filename} ({_AUTH_ERROR}). Run `make doctor`."
+        )
+    content_type = CONTENT_TYPES.get(Path(filename).suffix.lower(), "application/octet-stream")
+    try:
+        store.upload(
+            _path(filename),
+            payload,
+            {"upsert": "true", "content-type": content_type, "cache-control": "60"},
+        )
+    except Exception as exc:
+        # Chained, not swallowed: a write must fail loudly, and the server's
+        # reason (e.g. a row-level security refusal) is in the traceback.
+        raise RuntimeError(
+            f"Upload of {filename} to {describe()} failed. A publishable key cannot "
+            "upload; the pipeline needs the secret key. Run `make doctor`."
+        ) from exc
+    print(f"[storage] uploaded {_uri(filename)}")
