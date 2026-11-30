@@ -211,8 +211,17 @@ More rules:
 - **Notebook execution**: output is discarded on purpose. Don't switch to
   `--inplace`, and don't set nbconvert to IPC transport — it hangs on WSL and
   leaves stray `kernel-ipc-*` sockets.
-- **GCS**: credentials resolve key file → `[connections.gcs]` in Streamlit
-  secrets → ADC. Never commit a key file.
+- **Supabase Storage** is the optional remote store: a bucket of the same table
+  files, not the Postgres database. `SUPABASE_URL` / `SUPABASE_KEY` resolve
+  field by field from env/.env, then `[connections.supabase]` in Streamlit
+  secrets (the layout of
+  https://docs.streamlit.io/develop/tutorials/databases/supabase); the bucket
+  and prefix from env, then top-level secrets. The **secret** key belongs in
+  `.env` and the scheduled job (it uploads); a deployed app gets the
+  **publishable** key plus a read-only RLS policy. Never commit either key.
+  `make upload` pushes `02_data/tables/` to the bucket without an SSB fetch.
+  Listing is paged explicitly (`LIST_PAGE`) — Supabase returns 100 objects by
+  default, and a truncated listing would silently hide tables.
 
 ---
 
@@ -238,11 +247,12 @@ data it built. Use it to check your work after adding a source or a page.
 `make doctor` checks the configuration and says what to look at — which
 credential sources are present, and a checklist when none of them connect. It
 is **deliberately generic about credentials**: it never reads, formats or
-echoes a credential value, and never passes through a message from the GCS
-library, which was handed the credential and could quote it back. That leaves
-no leak to reason about, and its output is safe to paste into an issue or a CI
-log. Keep it that way — do not "improve" it by adding the underlying exception.
-The home page shows the same thing in an expander when GCS auth fails.
+echoes a credential value (the key, or the project URL), and never passes
+through a message from the Supabase library, which was handed the credential
+and could quote it back. That leaves no leak to reason about, and its output is
+safe to paste into an issue or a CI log. Keep it that way — do not "improve" it
+by adding the underlying exception. `05_tests/test_storage_supabase.py` checks
+this against a fake bucket, along with soft reads and hard writes.
 
 One environment gotcha: `make notebook-kernel` installs the `template-app`
 kernel **user-globally**, so running it from a second checkout repoints the
@@ -266,8 +276,8 @@ re-run `make notebook-kernel` from the checkout you are working in.
   `git reset --hard` or `gh pr create`.
 - Staging and inspecting is fine: `git add`, `git status`, `git diff`,
   `git log`, `git show`.
-- Never stage anything under `02_data/` (generated) or a key file such as
-  `cloud-key.json`.
+- Never stage anything under `02_data/` (generated) or anything holding a
+  key: `.env`, `.streamlit/secrets.toml`, or a leftover `cloud-key.json`.
 - When work is done, stage it and put the proposed commit message and PR text
   in the reply for the user to run.
 - PR text: 1000 words maximum — a hard ceiling; most PRs should land far under
