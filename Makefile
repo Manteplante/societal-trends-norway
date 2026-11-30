@@ -7,7 +7,7 @@ KERNEL ?= template-app
 # Recipes are prefixed with @ so make does not echo the command itself — the
 # scripts print their own progress, which is the part worth reading.
 
-.PHONY: help setup app pipeline ingestion transform notebooks notebook-kernel report doctor ci clean
+.PHONY: help setup app pipeline ingestion transform notebooks notebook-kernel report doctor upload ci clean
 
 help:  ## Show this list
 	@awk 'BEGIN {FS = ":.*?## "} /^[a-z-]+:.*?## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -54,6 +54,11 @@ doctor:  ## Check config and credentials, and say what is wrong
 
 report:  ## Print what the pipeline currently is: sources, tables, pages
 	@$(PY) -m backend.report
+
+# Pushes what 02_data/tables/ holds now — no SSB fetch. Needs SUPABASE_BUCKET and
+# the secret key; the pipeline uploads by itself when SUPABASE_UPLOAD=true.
+upload:  ## Upload 02_data/tables/ to the Supabase bucket as it is now
+	@$(PY) -c "from backend import storage; storage.upload_all()"
 
 ci:  ## Compile everything and smoke-test the app
 	@echo "[ci] compiling backend, ingestion, app and pages"
