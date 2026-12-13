@@ -19,8 +19,8 @@ buttonRadius = "full"
 dataframeHeaderBackgroundColor = "#f5f1ea"
 # = charts.PALETTE, same order: hues are assigned in order and never cycled.
 chartCategoricalColors = [
-  "#2a78d6", "#eb6834", "#1baf7a", "#eda100",
-  "#e87ba4", "#008300", "#4a3aa7", "#e34948",
+  "#b5532f", "#00918a", "#ad7a12", "#2f6aa8",
+  "#5d7f3a", "#8a4a7c", "#c7786a", "#a83a3a",
 ]
 
 # Fraunces (SIL Open Font License, static/fonts/LICENSE), served by the app itself.
