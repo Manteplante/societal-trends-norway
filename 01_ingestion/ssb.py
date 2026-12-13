@@ -15,8 +15,10 @@ Two snapshot tables come with it:
 - `raw_ssb_values`: every variable's codes and labels in SSB's own order. The
   delivery builder sorts by it (pages take category order from row order), and
   the star schema's dimensions are built from it.
-- `raw_klass_*`: today's kommuner, fylker and kommune -> fylke, so building
-  tables needs no network and classifies every table against the same list.
+- `raw_klass_region`: KLASS's fylker and kommuner on 1 January of every year
+  since HISTORY_FROM, plus today — the region history dim_region's versions
+  are built from, so building tables needs no network. Past years are
+  fetched once and kept; each run only refreshes today's.
 
     make ingestion              # incremental
     make ingestion FULL=1       # every period again
@@ -33,7 +35,8 @@ from typing import Iterator, Optional
 import pandas as pd
 from ssb_statistikkbanken import SSB, SsbHTTPError, klass
 
-from backend.ingest import Raw, Watermark, periods_to_fetch, selected, watermark
+from backend import storage
+from backend.ingest import Raw, Watermark, full_refresh, periods_to_fetch, selected, watermark
 
 # Revisions: how many already-loaded periods to fetch again, by time unit.
 WINDOW = {"annual": 2, "quarterly": 2, "monthly": 3}
@@ -155,21 +158,42 @@ def _fetch_source(source: Source) -> Iterator[Raw]:
     )
 
 
+# Region history starts here: the earliest year any regional table reports
+# (12292 goes back to 2015).
+HISTORY_FROM = 2015
+CURRENT = "current"
+
+
+def _snapshot(label: str, on: str) -> pd.DataFrame:
+    """KLASS's fylker and kommuner as they stood on `on`."""
+    counties = klass.fylker(on)[["code", "name"]].assign(level="county")
+    municipalities = klass.kommuner(on)[["code", "name"]].assign(level="municipality")
+    return pd.concat([counties, municipalities], ignore_index=True).assign(snapshot=label, valid_on=on)
+
+
 def _klass() -> Iterator[Raw]:
-    """Today's regions, as snapshots (replaced each run)."""
-    today = date.today().isoformat()
-    for name, frame, key in (
-        ("raw_klass_kommune", klass.kommuner(today), ["code"]),
-        ("raw_klass_fylke", klass.fylker(today), ["code"]),
-        ("raw_klass_kommune_fylke", klass.correspondence(131, 104, date=today), ["sourceCode"]),
-    ):
-        frame = frame.copy()
-        for col in frame.columns:
-            if frame[col].dtype == object:
-                frame[col] = frame[col].map(lambda v: v if v is None or isinstance(v, str) else str(v))
-        frame["valid_on"] = today
-        print(f"[klass] {name}: {len(frame)} rows (valid {today})")
-        yield Raw(name, frame, key, mode="replace")
+    """Region snapshots: 1 January of each year since HISTORY_FROM, and today.
+
+    One snapshot per date rather than KLASS's from/to range query: the wrapper
+    drops that endpoint's validity dates (`validFromInRequestedRange`), so the
+    range comes back without them. A 1 January snapshot is what annual facts
+    join on anyway. Past snapshots never change, so they are fetched once
+    (again with FULL=1); only today's is refreshed every run.
+    """
+    today = date.today()
+    stored = storage.load("raw_klass_region", source="sqlite")
+    kept = pd.DataFrame() if stored.empty or full_refresh() else stored[stored["snapshot"] != CURRENT]
+    have = set(kept["snapshot"]) if not kept.empty else set()
+
+    frames = [kept] if not kept.empty else []
+    new = [f"{year}-01-01" for year in range(HISTORY_FROM, today.year + 1) if f"{year}-01-01" not in have]
+    frames += [_snapshot(on, on) for on in new]
+    frames.append(_snapshot(CURRENT, today.isoformat()))
+    df = pd.concat(frames, ignore_index=True)
+
+    fetched = f"{len(new)} new year snapshot(s) + today" if new else "today"
+    print(f"[klass] raw_klass_region: {fetched} — {df['snapshot'].nunique()} snapshots, {len(df):,} rows")
+    yield Raw("raw_klass_region", df, ["snapshot", "level", "code"], mode="replace")
 
 
 def fetch() -> Iterator[Raw]:
