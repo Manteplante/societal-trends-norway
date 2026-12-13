@@ -17,7 +17,8 @@ dependencies = [
     "requests>=2.32.0",
     "streamlit>=1.40.0",
     "ssb-statistikkbanken",
-    "supabase>=2.34.1",
+    "sqlalchemy>=2.1.10",
+    "psycopg[binary]>=3.3.10",
 ]
 
 [tool.uv]
