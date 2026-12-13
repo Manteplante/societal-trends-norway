@@ -1,20 +1,48 @@
 # CLAUDE.md
 
-A Streamlit dashboard on a small ETL pipeline. One idea underneath everything:
-**a table is a file, addressed by name.** `backend/storage.py` is the only
-module that knows where files live; everything else goes through it.
+A Streamlit dashboard on a small SQLite warehouse. One idea underneath
+everything: **a table is addressed by name**, and `backend/storage.py` is the
+only API that knows where it lives — local SQLite (the master) or Supabase
+Postgres (a replica). Everything else goes through it.
 
 ```
-01_ingestion/*.py      fetch()         ->  02_data/raw/
-backend/transform.py   build_tables()  ->  02_data/tables/
-03_notebooks/*.ipynb   storage.save()  ->  02_data/tables/
-app.py + 04_pages/     storage.load()  <-  02_data/tables/
+01_ingestion/*.py        fetch()           ->  raw_*            (upsert, watermark)
+backend/model/dims.py    transform         ->  dim_*            (surrogate keys)
+backend/model/facts.py   transform         ->  fact_*
+backend/model/delivery.py build_tables()   ->  page tables      (names pages load)
+app.py + 04_pages/       storage.load()    <-  page tables
 ```
 
-**`raw/` and `tables/` are not interchangeable.** `storage.load()` reads
-`02_data/tables/` only. A file sitting in `02_data/raw/` is invisible to pages
-until `make transform` turns it into a table. This is the most common
-misunderstanding here.
+All of these live in one database: `02_data/warehouse.sqlite` locally,
+schema `samfunn` on Supabase. **Raw tables are not page tables.** A new
+`raw_*` table is invisible to pages until a fact and a delivery builder turn it
+into one. That is the most common misunderstanding here.
+
+Playbooks for common jobs are in [SKILLS.md](SKILLS.md); guides in
+[docs/](docs/). This file holds the rules.
+
+- [Working style](#working-style)
+- [Communication](#communication)
+- [Adding a data source](#adding-a-data-source)
+- [Shaping tables](#shaping-tables)
+- [Notebooks](#notebooks)
+- [Adding a page](#adding-a-page)
+  - [Whenever you add or remove a page](#whenever-you-add-or-remove-a-page)
+- [Do not touch](#do-not-touch)
+- [What CI enforces](#what-ci-enforces)
+- [Git](#git)
+- [Dependencies](#dependencies)
+- [SSB wrapper — `ssb_statistikkbanken`](#ssb-wrapper--ssb_statistikkbanken)
+  - [The loop](#the-loop)
+  - [Discovery](#discovery)
+  - [Inspection](#inspection)
+  - [Fetching](#fetching)
+  - [Output shapes](#output-shapes)
+  - [What comes back](#what-comes-back)
+  - [KLASS — classifications and joins](#klass--classifications-and-joins)
+  - [Errors](#errors)
+  - [Gotchas](#gotchas)
+  - [Notes on the API this wraps](#notes-on-the-api-this-wraps)
 
 ---
 
@@ -27,14 +55,14 @@ misunderstanding here.
 - Use plan mode for complex issues.
 - Before finishing, run `make ci` — the same target GitHub Actions runs. It
   byte-compiles `backend/`, `01_ingestion/`, `app.py` and `04_pages/`, then runs
-  `05_tests/` (pages render with `02_data/` empty; every `storage.load()` names
-  a real table). There is no lint step: no ruff, no mypy, nothing in CI
+  `05_tests/` (pages render with no warehouse; every `storage.load()` names
+  a real table; the star keeps its keys). There is no lint step: no ruff, no mypy, nothing in CI
   enforces style.
 - `make pipeline` (and `make ingestion` / `make notebooks`) is the user's step.
-  It fetches live from SSB and runs notebooks, so don't run it to verify a
-  change — say which stage the user should re-run instead. Note that `make ci`
-  alone only proves pages survive empty data; it doesn't exercise a real
-  `build_tables()` run.
+  It fetches live from SSB, so don't run it to verify a change — say which
+  stage the user should re-run instead. Tests use the fake SSB and KLASS in
+  `05_tests/conftest.py`; extend that instead. `make transform` is offline and
+  safe, but it rewrites the user's warehouse, so say so before running it.
 - `make help` lists the rest.
 
 ## Communication
@@ -48,8 +76,14 @@ misunderstanding here.
 
 ## Adding a data source
 
-One file in `01_ingestion/`, one function called `fetch()`. **The file is the
-registration** — there is no registry, no list, nothing to import.
+**An SSB table** is one `Source(...)` line in `SOURCES` in
+`01_ingestion/ssb.py` — table id, filters, contents, first period. The
+ingestion handles watermarks, the revision window and the upsert.
+SKILLS.md §1 has the steps.
+
+**Anything else:** one file in `01_ingestion/`, one function called
+`fetch()`. **The file is the registration**: there is no registry, no list,
+nothing to import.
 
 ```python
 # 01_ingestion/prices.py
@@ -59,72 +93,63 @@ from _http import get_html, soup        # helpers live in files starting with _
 
 def fetch() -> pd.DataFrame:
     page = soup(get_html("https://example.com/prices"))
-    return pd.DataFrame(...)            # -> 02_data/raw/prices.csv
+    return pd.DataFrame(...)            # -> raw_prices, replaced each run
 ```
 
-Return **one** DataFrame, or **many** as a dict or `(label, frame)` pairs —
-yield them to stream hundreds without holding them in memory:
-
-```python
-def fetch():
-    for n in range(100):
-        yield f"page_{n:03d}", scrape_page(n)   # -> 02_data/raw/prices/page_000.csv
-```
+Return one DataFrame (full replace of `raw_<file>`), a dict or `(label, frame)`
+pairs (`raw_<file>_<label>`), or yield `backend.ingest.Raw(name, df, key=[...])`
+for an incremental upsert, with `watermark=` to remember how far it got.
 
 Rules:
 
-- **Sources always write to `raw/`.** Never write to `02_data/tables/` from
-  ingestion — shaping is `transform.py`'s job, and one path into `tables/` is
-  what keeps the CI table-name guard meaningful.
+- **Sources write `raw_*` only.** Never write a page table from ingestion:
+  shaping is `backend/model/`'s job, and one path into page tables is what
+  keeps the CI table-name guard meaningful.
 - Files starting with `_` are helpers, not sources. `_http.py` ships
   `get_html()` and `soup()`.
-- API keys come from `.env` via `os.getenv(...)`. Never hardcode one.
-- **Not writing a scraper is fine.** Dropping CSV/Parquet/Excel files into
-  `02_data/raw/` by hand works identically — the pipeline reads whatever is
-  there. Suggest this when a user has files already.
+- API keys come from the environment (`~/.bashrc`) via `os.getenv(...)`.
+  Never hardcode one.
+- Fetch SSB periods as explicit lists, never `top()` / `from()`. Those defeat
+  batching and the revision window.
+- **Not writing a scraper is fine.** Files in `02_data/tables/` load into SQLite
+  with `make db-import`. Suggest this when a user has files already.
 
 ---
 
 ## Shaping tables
 
-Replace `build_tables()` in `backend/transform.py`. It receives every raw file
-stacked into one DataFrame, tagged with a `source` column, and returns
-`{name: DataFrame}`. Each key becomes a table a page can load.
+`backend/transform.py` runs three steps over `raw_*`, offline:
 
-```python
-def build_tables(raw):
-    clean = raw.dropna(subset=["value"])
-    return {
-        "records": clean,
-        "totals": clean.groupby("category", as_index=False)["value"].sum(),
-    }
-```
+1. **dimensions**, `backend/model/dims.py`: integer `*_sk` surrogate keys,
+   **never renumbered** (`_keyed()`), with a `-1` "Ukjent" member each.
+   `dim_region` keeps history (type 2, keyed `region_code` + `valid_from`).
+2. **facts**, `backend/model/facts.py`: one per SSB table, `*_sk` + `value`,
+   published values only, no derived measures.
+3. **page tables**, `backend/model/delivery.py`, registered in
+   `build_tables()`: facts joined to dims, exactly the columns a page reads,
+   ordered by the dims' `sort_order`. Pages take category order from row order.
 
 **Aggregate here, not in a page.** This runs once per pipeline run; a page runs
-on every browser interaction.
+on every browser interaction. `docs/data-model.md` explains the model.
 
 ---
 
 ## Notebooks
 
-`03_notebooks/` is a playground that can also produce tables. Same `storage`
-API as everything else — no bridge, no export folder, no wiring:
+`03_notebooks/` is for exploration, and only when the user asks for one. It is
+not part of `make pipeline` and pages don't depend on it.
 
 ```python
 import sys; sys.path.insert(0, "..")      # required: the notebook runs from 03_notebooks/
 from backend import storage
 
-df = storage.load("records")
-storage.save("category_totals", totals)   # a page can now load it
-storage.save_figure("trend", fig)         # PNG, shown with st.image
+storage.use("postgres")                   # or "sqlite" (default)
+df = storage.sql("select * from dim_region where is_current")
 ```
 
-Keep notebooks **column-name agnostic** where you can. The shipped example
-picks the first label column and the first numeric one, so it keeps running
-after someone swaps the data out. Copy that habit.
-
-`make notebooks` executes each one in filename order for its `save()` side
-effects and throws away the rendered copy, so `.ipynb` files stay clean.
+Never `storage.save()` a page table's name from a notebook; the next
+`make transform` overwrites it. `make notebooks` executes each one and throws
+away the rendered copy, so `.ipynb` files stay clean.
 
 ---
 
@@ -134,7 +159,7 @@ effects and throws away the rendered copy, so `.ipynb` files stay clean.
 `app.py` finds it. Every page follows **load → guard → draw**:
 
 ```python
-"""Categories — reads the table transform.py named 'totals'."""
+"""Categories — reads `totals`, built by delivery.totals()."""
 
 import plotly.express as px
 import streamlit as st
@@ -166,10 +191,13 @@ Keep pages visually consistent with the existing ones:
 - Tables with `st.dataframe(..., width="stretch", hide_index=True)`.
 - Filters in the sidebar (`st.sidebar.multiselect`), and only when the data has
   something to filter on.
-- Pages consume; they don't compute. Need a groupby? Put it in `build_tables()`.
+- Every chart goes through `charts.style(fig)`. Hues follow `charts.PALETTE`
+  in order, never cycled.
+- Pages consume; they don't compute. Need a groupby? Put it in
+  `backend/model/delivery.py`.
 
-**The name in `storage.load("x")` must match a key from `build_tables()`** (or
-something a notebook saved). CI fails the build on a mismatch.
+**The name in `storage.load("x")` must match a key from `build_tables()`.** CI
+fails the build on a mismatch.
 
 ### Whenever you add or remove a page
 
@@ -186,73 +214,75 @@ Each of these looks removable and is not.
 
 | Thing | Why it's there |
 |---|---|
-| `sys.path` line in `01_ingestion/run.py` and the example notebook | Numbered folders can't be imported; these put the repo root on the path. Deleting either breaks imports. |
+| `sys.path` line in `01_ingestion/run.py` and the notebook | Numbered folders can't be imported; these put the repo root on the path. Deleting either breaks imports. |
 | `backend/` having no number | It is the only folder imported as a module. `from backend import storage` must stay statically resolvable. |
 | `app.py`'s explicit `st.navigation` | Streamlit only auto-discovers a folder literally named `pages/`. Ours is `04_pages/`. |
 | `set -eo pipefail` in CI's piped steps | Without it a failing test reports **green** — the pipe returns `tee`'s exit code. |
 | `timeout-minutes` on the CI job | A hung notebook kernel would otherwise run to GitHub's 6-hour default. |
 | `.PHONY` in the Makefile | Targets share names with directories (`ingestion`); without it make skips them as "up to date". |
 | `ttl` **and** `max_entries` on every cache | TTL bounds staleness, `max_entries` bounds memory. Both are needed. |
-| `.gitkeep` in `02_data/raw` and `tables` | Keeps the folders in git so the pipeline has somewhere to write. |
-| Fixed seeds in `01_ingestion/example_*.py` | Keeps CI deterministic. |
+| `.gitkeep` in `02_data/raw` and `tables` | Keeps the folders in git; `make db-import` reads `02_data/tables/`. |
+| A dimension's existing `*_sk` values | Facts and the Supabase copy join on them. `_keyed()` reuses them; never renumber or rebuild them by hand. |
+| `_row_hash` on every table | Writes and the Supabase sync send only rows whose hash changed. |
 
 More rules:
 
 - **`02_data/` is generated — never commit it.** `make pipeline` rebuilds it.
-- **Reads soft-fail, writes hard-fail.** Don't wrap `storage.save()` in
-  try/except, and don't delete a page's `df.empty` guard. A missing table must
-  show an empty state; a failed upload must raise.
+- **SQLite is the master.** Code never writes to Postgres directly;
+  `storage.save(..., source="postgres")` raises on purpose.
+- **Reads soft-fail, writes hard-fail.** Don't wrap `storage.save()` or
+  `db.write()` in try/except, and don't delete a page's `df.empty` guard. A
+  missing table must show an empty state; a failed write must raise.
 - **Never put DataFrames in `st.session_state`** — it is per-session and never
   evicted. The cache is shared and bounded.
-- **`FILE_FORMAT` controls writes only.** Reads always accept csv, parquet and
-  xlsx, mixed freely.
+- **Naming:** Python identifiers and the star (`dim_*`, `fact_*`, their
+  columns) are English. Page tables keep their Norwegian names until a
+  dedicated rename commit. SSB codes and text people read are never
+  translated.
 - **`make ci` is the single entry point.** CI calls that same target — don't
   inline commands into the workflow, or the two will drift.
 - **Notebook execution**: output is discarded on purpose. Don't switch to
   `--inplace`, and don't set nbconvert to IPC transport — it hangs on WSL and
   leaves stray `kernel-ipc-*` sockets.
-- **Supabase Storage** is the optional remote store: a bucket of the same table
-  files, not the Postgres database. `SUPABASE_URL` / `SUPABASE_KEY` resolve
-  field by field from env/.env, then `[connections.supabase]` in Streamlit
-  secrets (the layout of
-  https://docs.streamlit.io/develop/tutorials/databases/supabase); the bucket
-  and prefix from env, then top-level secrets. The **secret** key belongs in
-  `.env` and the scheduled job (it uploads); a deployed app gets the
-  **publishable** key plus a read-only RLS policy. Never commit either key.
-  `make upload` pushes `02_data/tables/` to the bucket without an SSB fetch.
-  Listing is paged explicitly (`LIST_PAGE`) — Supabase returns 100 objects by
-  default, and a truncated listing would silently hide tables.
+- **Supabase** means its **Postgres database**, schema `samfunn`, reached
+  through the **session pooler** (port 5432) with `SUPABASE_DB_URL`. Not
+  Storage buckets, not the Data API. Settings resolve shell (`~/.bashrc`) →
+  `.env` → Streamlit secrets; the last only matters for a deployed app, which
+  gets a read-only `dashboard_reader` role. `~/.bashrc` is invisible to you:
+  never ask for, print, log or echo the URL, its host, user or project ref.
+  `docs/supabase.md` has the setup.
 
 ---
 
 ## What CI enforces
 
-`make ci` runs locally and in GitHub Actions (every push, all three file
-formats on pull requests, in one job). Two guards define the contract:
+`make ci` runs locally and in GitHub Actions (every push, in one job). Two
+guards define the contract:
 
 - **`05_tests/test_app.py`** — every page must render without raising, *with
-  `02_data/` empty*. This is what a fresh clone and a bucket-less deployment
-  look like. It's why the `df.empty` guard is mandatory.
+  no warehouse*. This is what a fresh clone and a deployment whose database is
+  unreachable look like. It's why the `df.empty` guard is mandatory.
 - **`05_tests/test_page_tables.py`** — every `storage.load("x")` in a page must
   name a table the pipeline actually produces. Renaming a table without
   updating its page fails the build instead of silently blanking the page.
 
-Run `make ci` with `02_data/` empty to prove your guards work.
+Run `make ci` with no warehouse to prove your guards work. `test_star.py` and
+`test_incremental.py` guard the model.
 
 `make report` prints what the pipeline currently *is* — every source with its
-file and row counts, every table with its columns, and which table each page
+watermark and row counts, every table with its columns, and which table each page
 reads. CI appends it to the run summary, so each build shows the shape of the
 data it built. Use it to check your work after adding a source or a page.
 
 `make doctor` checks the configuration and says what to look at — which
 credential sources are present, and a checklist when none of them connect. It
-is **deliberately generic about credentials**: it never reads, formats or
-echoes a credential value (the key, or the project URL), and never passes
-through a message from the Supabase library, which was handed the credential
-and could quote it back. That leaves no leak to reason about, and its output is
+is **deliberately generic about credentials**: it never formats or echoes a
+credential value (the URL, its password, host, user or project ref), and never
+passes through a message from the database driver, which was handed the
+credential and could quote it back. That leaves no leak to reason about, and its output is
 safe to paste into an issue or a CI log. Keep it that way — do not "improve" it
-by adding the underlying exception. `05_tests/test_storage_supabase.py` checks
-this against a fake bucket, along with soft reads and hard writes.
+by adding the underlying exception. `05_tests/test_storage_db.py` checks this,
+along with soft reads and hard writes.
 
 One environment gotcha: `make notebook-kernel` installs the `template-app`
 kernel **user-globally**, so running it from a second checkout repoints the
@@ -281,8 +311,10 @@ re-run `make notebook-kernel` from the checkout you are working in.
 - When work is done, stage it and put the proposed commit message and PR text
   in the reply for the user to run.
 - PR text: 1000 words maximum — a hard ceiling; most PRs should land far under
-  it. If a change needs more explanation, it belongs in `README.md` or this
-  file, and the PR links to it.
+  it. If a change needs more explanation, it belongs in `README.md`, `docs/`
+  or this file, and the PR links to it.
+- Small commits: code and docs separately, handed over as ordered
+  `git add` / `git commit` blocks.
 
 ## Dependencies
 
