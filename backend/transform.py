@@ -1,8 +1,8 @@
 """Raw files -> app tables.
 
 Replace `build_tables()` with your own logic. Everything around it — reading
-02_data/raw/, writing 02_data/tables/, uploading when SUPABASE_UPLOAD is on — stays
-same whatever your domain is.
+02_data/raw/, writing each table to the SQLite warehouse — stays the same
+whatever your domain is.
 """
 
 from __future__ import annotations

@@ -5,6 +5,8 @@ SQLite only, and `diagnose()` never echoes a credential — here the database
 password inside SUPABASE_DB_URL.
 """
 
+import time
+
 import pandas as pd
 import pytest
 
@@ -35,10 +37,27 @@ def test_reads_soft_fail_without_a_database(warehouse):
     assert not warehouse.exists(), "a read must never create the database file"
 
 
-def test_reads_soft_fail_on_unreachable_postgres(warehouse, monkeypatch):
-    monkeypatch.setattr(config, "SUPABASE_DB_URL", "postgresql://u:p@127.0.0.1:9/none")
+def test_reads_soft_fail_on_unreachable_postgres(warehouse, monkeypatch, tmp_path):
+    # A Unix socket in a folder that does not exist: refused at once, offline,
+    # on every machine. A TCP address can hang for the full connect timeout
+    # where a firewall drops packets instead of refusing them.
+    monkeypatch.setattr(config, "SUPABASE_DB_URL", f"postgresql://u:p@/none?host={tmp_path}/no-such-dir")
     assert storage.load("anything", source="postgres").empty
+
+    # After one connection failure, soft reads skip Postgres for a while
+    # instead of paying a connect timeout each — a page reads several times.
+    assert db._is_down("postgres")
+    started = time.monotonic()
     assert storage.tables("postgres") == []
+    assert storage.sql("select 1", source="postgres").empty
+    assert time.monotonic() - started < 0.5
+
+
+def test_outage_memory_expires(warehouse, monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "SUPABASE_DB_URL", f"postgresql://u:p@/none?host={tmp_path}/no-such-dir")
+    monkeypatch.setattr(db, "DOWN_FOR", 0.0)
+    storage.tables("postgres")
+    assert not db._is_down("postgres")
 
 
 def test_save_then_load_keeps_rows_order_and_types(warehouse):

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import time
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from typing import Iterator, Optional
@@ -109,8 +110,7 @@ def engine(source: Optional[str] = None) -> Engine:
     from sqlalchemy import create_engine
 
     source = resolve(source)
-    target = str(config.SQLITE_PATH) if source == "sqlite" else (postgres_url(), config.SUPABASE_DB_SCHEMA)
-    cache_key = (source, target)
+    cache_key = _target(source)
     if cache_key in _ENGINES:
         return _ENGINES[cache_key]
 
@@ -134,7 +134,7 @@ def engine(source: Optional[str] = None) -> Engine:
         eng = create_engine(
             _driver_url(url),
             pool_pre_ping=True,
-            connect_args={"connect_timeout": 10, "application_name": "samfunnspuls"},
+            connect_args={"connect_timeout": 5, "application_name": "samfunnspuls"},
         )
         schema_name = config.SUPABASE_DB_SCHEMA
 
@@ -150,10 +150,43 @@ def engine(source: Optional[str] = None) -> Engine:
 
 
 def reset_engines() -> None:
-    """Drop cached engines — tests and config changes call this."""
+    """Drop cached engines and forget outages — tests and config changes call this."""
     for eng in _ENGINES.values():
         eng.dispose()
     _ENGINES.clear()
+    _DOWN_UNTIL.clear()
+
+
+# ── Outage memory (soft reads only) ───────────────────────────────────────────
+# An unreachable Postgres costs a full connect timeout per attempt, and a page
+# reads several times per run. After one connection failure, soft reads skip
+# Postgres for DOWN_FOR seconds and return empty at once. Writes and strict
+# reads always try, and raise.
+
+DOWN_FOR = 60.0
+_DOWN_UNTIL: dict[tuple, float] = {}
+
+
+def _target(source: str) -> tuple:
+    return (source, str(config.SQLITE_PATH) if source == "sqlite" else (postgres_url(), config.SUPABASE_DB_SCHEMA))
+
+
+def _is_down(source: str) -> bool:
+    return time.monotonic() < _DOWN_UNTIL.get(_target(source), 0.0)
+
+
+def _note_failure(source: str, exc: Exception) -> None:
+    if source == "postgres" and _is_connection_error(exc):
+        _DOWN_UNTIL[_target(source)] = time.monotonic() + DOWN_FOR
+
+
+def _skip(source: str, strict: bool) -> bool:
+    """True when a soft read should return empty without trying."""
+    if not configured(source):
+        if strict:
+            raise WarehouseError(f"{source} is not configured")
+        return True
+    return not strict and _is_down(source)
 
 
 @contextmanager
@@ -462,11 +495,9 @@ def read(
     keep_hash: bool = False,
 ) -> pd.DataFrame:
     """A whole table, in its registered order. Empty on any failure unless strict."""
+    source = resolve(source)
     try:
-        source = resolve(source)
-        if not configured(source):
-            if strict:
-                raise WarehouseError(f"{source} is not configured")
+        if _skip(source, strict):
             return pd.DataFrame()
         with engine(source).connect() as conn:
             table = _reflect(conn, name)
@@ -485,6 +516,7 @@ def read(
             df = pd.DataFrame(result.fetchall(), columns=list(result.keys()))
         return _coerce(df, table)
     except Exception as exc:
+        _note_failure(source, exc)
         if strict:
             if isinstance(exc, WarehouseError):
                 raise
@@ -503,16 +535,15 @@ def _order_by(conn, name: str) -> list[str]:
 
 def query(sql: str, source: Optional[str] = None, params: Optional[dict] = None, *, strict: bool = False) -> pd.DataFrame:
     """Run a SELECT. Table names are unqualified in both databases."""
+    source = resolve(source)
     try:
-        source = resolve(source)
-        if not configured(source):
-            if strict:
-                raise WarehouseError(f"{source} is not configured")
+        if _skip(source, strict):
             return pd.DataFrame()
         with engine(source).connect() as conn:
             result = conn.execute(text(sql), params or {})
             return pd.DataFrame(result.fetchall(), columns=list(result.keys()))
     except Exception as exc:
+        _note_failure(source, exc)
         if strict:
             if isinstance(exc, WarehouseError):
                 raise
@@ -522,13 +553,14 @@ def query(sql: str, source: Optional[str] = None, params: Optional[dict] = None,
 
 def tables(source: Optional[str] = None, *, strict: bool = False) -> list[str]:
     """Every table in the warehouse, bookkeeping included, sorted."""
+    source = resolve(source)
     try:
-        source = resolve(source)
-        if not configured(source):
+        if _skip(source, strict):
             return []
         with engine(source).connect() as conn:
             return sorted(inspect(conn).get_table_names())
     except Exception as exc:
+        _note_failure(source, exc)
         if strict:
             raise WarehouseError(f"listing tables in {source} failed") from exc
         return []
@@ -541,12 +573,14 @@ def registry(source: Optional[str] = None, *, strict: bool = False) -> pd.DataFr
 
 def ping(source: Optional[str] = None) -> bool:
     """True when a connection actually opens and answers."""
+    source = resolve(source)
     try:
-        source = resolve(source)
         if not configured(source):
             return False
         with engine(source).connect() as conn:
             conn.execute(text("select 1"))
+        _DOWN_UNTIL.pop(_target(source), None)
         return True
-    except Exception:
+    except Exception as exc:
+        _note_failure(source, exc)
         return False
