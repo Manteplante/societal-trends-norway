@@ -156,8 +156,17 @@ another checkout took over the shared kernel: run `make notebook-kernel` here.
 
 ## Tests and CI
 
-`make ci` is what GitHub Actions runs. It byte-compiles the code, then runs
-`05_tests/`:
+**CI is synthetic.** GitHub Actions runs `make ci` on every push and PR,
+against a fake SSB and KLASS. There's no network and no warehouse, and it
+takes about a minute. It never calls SSB's live API, so an SSB outage can't
+turn CI red. When you change ingestion or the model, extend the fakes in
+`05_tests/conftest.py` and the tests that use them.
+
+Checking against real SSB data is a local step: `make pipeline`, then
+`make ci`. With a warehouse present, `test_page_tables.py` also checks that
+every table a page reads really exists.
+
+`make ci` byte-compiles the code, then runs `05_tests/`:
 
 | Test | Guards |
 |---|---|
@@ -168,15 +177,16 @@ another checkout took over the shared kernel: run `make notebook-kernel` here.
 | `test_storage_db.py` | soft reads, hard writes, `doctor` never leaks the password |
 | `test_theme.py` | `config.toml` and `charts.py` agree |
 
-Tests never touch the network or your warehouse: the `pipeline` fixture gives
-each test a throwaway SQLite, a fake SSB and a fake KLASS.
+The synthetic tests never touch the network or your warehouse: the `pipeline`
+fixture gives each test a throwaway SQLite, a fake SSB and a fake KLASS.
 
 ## Git workflow
 
 - Work on the feature branch you created. Don't commit to `main`.
 - Keep commits small: code and docs in separate commits.
 - Never commit `02_data/`, `.env` or `.streamlit/secrets.toml`.
-- `make ci` before pushing. CI runs on every push to every branch.
+- `make ci` before pushing. The synthetic `ci` workflow runs on every push to
+  every branch.
 - Dependencies: `uv add <pkg>` (or `uv add --dev`), and commit `pyproject.toml`
   and `uv.lock` together. Never `pip install`.
 

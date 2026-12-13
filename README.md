@@ -357,7 +357,10 @@ Step-by-step recipes are in [SKILLS.md](SKILLS.md). In short:
 - **A page:** `04_pages/NN_name.py`, as load → guard → draw.
 
 `make ci` renders every page with no data at all and checks every
-`storage.load("x")` names a table something builds. CI runs the same target.
+`storage.load("x")` names a table something builds. CI runs it on every push with
+**synthetic data**, a fake SSB, so it never calls SSB's live API. Check real
+data locally with `make pipeline`, then `make ci`. See
+[docs/development.md](docs/development.md#tests-and-ci).
 
 ---
 

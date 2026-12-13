@@ -308,3 +308,6 @@ Run `make ci` with no warehouse to prove the guard works.
   change regions, periods or values between two runs. Use it rather than
   mocking `storage`.
 - `make test` is the quick loop. `make ci` runs before handing work over.
+- **CI is synthetic.** It runs only these fake-SSB tests, never the live API.
+  To cover a change, extend the fakes and the tests. Real data is the user's
+  local step: `make pipeline`, then `make ci`.
