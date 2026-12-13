@@ -58,15 +58,9 @@ def _dir(name: str, default: str) -> Path:
 APP_NAME = _text("APP_NAME", "Testing ssb wrapper and streamlit deployment")
 APP_ICON = _text("APP_ICON", "📦")
 
-RAW_DIR = _dir("RAW_DIR", "02_data/raw")          # what ingestion writes
-TABLES_DIR = _dir("TABLES_DIR", "02_data/tables")  # what the app reads
+# Table files `make db-import` loads into the warehouse (the app reads the warehouse).
+TABLES_DIR = _dir("TABLES_DIR", "02_data/tables")
 
-# What the pipeline *writes*: csv, parquet, or xlsx. Reading always accepts all
-# three, whatever you drop in — this only picks the output format.
-#   csv      readable anywhere, biggest files
-#   parquet  smallest and fastest, keeps dtypes  (recommended once data grows)
-#   xlsx     only when a human needs to open it in Excel
-FILE_FORMAT = _text("FILE_FORMAT", "csv").strip(".").lower()
 
 # ── The warehouse ─────────────────────────────────────────────────────────────
 # SQLite is the master copy; Supabase Postgres is a replica fed by `make push`.

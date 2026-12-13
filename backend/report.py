@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from . import config, storage
+from . import config, ingest, storage
 
 ROOT = config.ROOT
 INGESTION, PAGES = ROOT / "01_ingestion", ROOT / "04_pages"
@@ -27,29 +27,21 @@ CALL = re.compile(r"""storage\.(load|load_figure)\(\s*["']([^"']+)["']""")
 MAX_COLUMNS = 8  # keep the table readable when a frame is very wide
 
 
-def sources() -> list[tuple[str, int, int]]:
-    """(name, files written, rows) for every source module, by inspection."""
+def sources() -> list[tuple[str, str, str]]:
+    """(source module, raw tables it filled, watermark) for every module in 01_ingestion/."""
+    marks = ingest.status()
+    raw = [t for t in storage.tables("sqlite") if t.startswith("raw_")]
     found = []
     for path in sorted(INGESTION.glob("*.py")):
         if path.name.startswith("_") or path.name == "run.py":
             continue
-
-        # A source writes either <name>.<ext> or a <name>/ folder of files.
-        folder = config.RAW_DIR / path.stem
-        files = (
-            sorted(folder.rglob("*"))
-            if folder.is_dir()
-            else [p for p in config.RAW_DIR.glob(f"{path.stem}.*")]
-        )
-        files = [f for f in files if f.suffix.lower() in storage.DATA_SUFFIXES]
-
-        rows = 0
-        for f in files:
-            try:
-                rows += len(storage.read_file(f))
-            except Exception:
-                pass
-        found.append((path.stem, len(files), rows))
+        if path.stem == "ssb":
+            tables = [t for t in raw if t.startswith(("raw_ssb_", "raw_klass_"))]
+            newest = ", ".join(f"{s.removeprefix('ssb_')} {p}" for s, p in zip(marks.get("source", []), marks.get("last_period", [])))
+        else:
+            tables = [t for t in raw if t == f"raw_{path.stem}" or t.startswith(f"raw_{path.stem}_")]
+            newest = ""
+        found.append((path.stem, f"{len(tables)}", newest or "—"))
     return found
 
 
@@ -72,12 +64,10 @@ def main() -> None:
     out.append("### Sources")
     rows = sources()
     if rows:
-        out += ["", "| Source | Files | Rows |", "| --- | --- | --- |"]
-        out += [f"| `{n}` | {f} | {r:,} |" for n, f, r in rows]
-        if not any(f for _, f, _ in rows):
-            out += ["", "_Registered, but nothing fetched yet._"]
+        out += ["", "| Source | Raw tables | Loaded up to |", "| --- | --- | --- |"]
+        out += [f"| `{n}` | {t} | {w} |" for n, t, w in rows]
     else:
-        out += ["", "_None in `01_ingestion/` — the pipeline reads whatever is in `02_data/raw/`._"]
+        out += ["", "_None in `01_ingestion/`._"]
 
     out += ["", "### Tables"]
     names = storage.tables()

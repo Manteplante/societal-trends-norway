@@ -1,43 +1,32 @@
-"""Fetch every source in this folder into 02_data/raw/.
+"""Fetch every source in this folder into the warehouse's raw_* tables.
 
 Drop a module in here with a `fetch()` function and it is picked up
 automatically: no registry to keep in sync, the filename is the source name.
 
-`fetch()` returns either **one** DataFrame:
+`fetch()` returns or yields any of:
 
-    01_ingestion/prices.py  ->  DataFrame  ->  02_data/raw/prices.csv  (or .parquet / .xlsx — see FILE_FORMAT)
+- **`Raw` items** (`from backend.ingest import Raw`) — a table name, a frame and
+  its primary key. Upserted by default, so loading is incremental; give one a
+  `Watermark` to record how far the source got. `ssb.py` works this way.
 
-or **many**, as a dict or as `(label, DataFrame)` pairs — one file each, in a
-folder named after the source:
+      yield Raw("raw_prices", df, key=["product", "date"])
 
-    prices.py  ->  {"jan": df, "feb": df}  ->  02_data/raw/prices/jan.csv
-                                                02_data/raw/prices/feb.csv
+- **one DataFrame** — the whole source, replacing `raw_<module>` each run:
 
-Yielding pairs instead of returning a dict lets a source stream hundreds of
-frames without holding them all in memory:
+      01_ingestion/prices.py  ->  DataFrame  ->  raw_prices
 
-    def fetch():
-        for page in range(100):
-            yield f"page_{page:03d}", scrape_page(page)
-
-Either way `backend/transform.py` reads them all back and tags every row
-with the source name, so the two shapes are interchangeable downstream.
+- **many**, as a dict or `(label, DataFrame)` pairs — `raw_<module>_<label>`
+  each. Yield pairs to stream hundreds without holding them in memory.
 
 Scrape it, call an API, read a shared drive — the rest of the pipeline neither
 knows nor cares which. Files starting with `_` are helpers, not sources;
 `_http.py` ships with `get_html()` and `soup()`.
 
-A scraped source, 01_ingestion/prices.py:
+Already have files? `make db-import` loads 02_data/tables/ without a source.
 
-    import pandas as pd
-    from _http import get_html, soup
-
-    def fetch() -> pd.DataFrame:
-        page = soup(get_html("https://example.com/prices"))
-        return pd.DataFrame(
-            {"category": row.th.text, "value": row.td.text}
-            for row in page.select("table tr")
-        )
+    make ingestion              # incremental
+    make ingestion FULL=1       # ignore watermarks, refetch everything
+    make ingestion ONLY=06913   # only matching sources
 """
 
 from __future__ import annotations
@@ -48,10 +37,12 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))  # run as a script, so put the repo root on the path
+sys.path.insert(0, str(HERE))  # so sources can `from _http import ...`
 
 import pandas as pd
 
-from backend import config, storage
+from backend import db, ingest, storage
+from backend.ingest import Raw
 
 
 def source_files() -> list[Path]:
@@ -74,37 +65,50 @@ def _load(path: Path):
 def run() -> None:
     found = source_files()
     if not found:
-        print("[ingest] No sources in 01_ingestion/ — using whatever is in 02_data/raw/ already.")
+        print("[ingest] No sources in 01_ingestion/ — nothing to fetch.")
         return
+    if ingest.full_refresh():
+        print("[ingest] FULL=1 — ignoring watermarks, fetching every period")
+    if ingest.only():
+        print(f"[ingest] ONLY={','.join(ingest.only())}")
 
     for path in found:
         fetch = getattr(_load(path), "fetch", None)
         if fetch is None:
             print(f"[ingest] {path.name}: no fetch() function — skipped")
             continue
-        _collect(path.stem, fetch())
+        with db.run_log("ingest", path.stem) as log:
+            written = _collect(path.stem, fetch())
+            log["detail"] = ", ".join(f"{name} +{n}" for name, n in written.items())
 
 
-def _collect(name: str, result) -> None:
-    """Write whatever fetch() returned — one frame, or many."""
+def _collect(name: str, result) -> dict[str, int]:
+    """Write whatever fetch() returned. Returns {table: rows inserted or updated}."""
+    written: dict[str, int] = {}
+
+    def note(table: str, counts: dict[str, int]) -> None:
+        written[table] = written.get(table, 0) + counts["inserted"] + counts["updated"]
+        print(
+            f"[ingest] {table}: +{counts['inserted']:,} new, {counts['updated']:,} changed, "
+            f"{counts['unchanged']:,} unchanged"
+            + (f", {counts['deleted']:,} removed" if counts["deleted"] else "")
+        )
+
     if isinstance(result, pd.DataFrame):
-        _write(config.RAW_DIR / f"{name}{storage.data_suffix()}", result)
-        return
+        note(f"raw_{name}", storage.save(f"raw_{name}", result))
+        return written
 
-    # A dict, or any iterable of (label, DataFrame) pairs — generators included.
     pairs = result.items() if isinstance(result, dict) else result
-    written = 0
-    for label, df in pairs:
-        _write(config.RAW_DIR / name / f"{label}{storage.data_suffix()}", df)
-        written += 1
+    for item in pairs:
+        if isinstance(item, Raw):
+            note(item.name, ingest.write(item))
+        else:
+            label, df = item
+            note(f"raw_{name}_{label}", storage.save(f"raw_{name}_{label}", df))
 
     if not written:
         print(f"[ingest] {name}: returned nothing")
-
-
-def _write(path: Path, df: pd.DataFrame) -> None:
-    storage.write_frame(path, df)
-    print(f"[ingest] {path.relative_to(config.RAW_DIR)}: {len(df):,} rows")
+    return written
 
 
 if __name__ == "__main__":
