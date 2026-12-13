@@ -1,3 +1,7 @@
 
 *.csv
 *.png
+# The warehouse (SQLITE_PATH) and the WAL/SHM files SQLite keeps beside it.
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
