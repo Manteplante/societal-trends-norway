@@ -14,6 +14,11 @@ MAKEFLAGS += --no-print-directory
 PY     ?= uv run python
 KERNEL ?= template-app
 
+# Run options for the pipeline, passed to the scripts as environment:
+#   make pipeline FULL=1        ignore watermarks, refetch every period
+#   make pipeline ONLY=06913    only sources whose name or SSB table id matches
+export FULL ONLY
+
 # Recipes are prefixed with @ so make does not echo the command itself — the
 # scripts print their own progress, which is the part worth reading.
 
@@ -22,7 +27,7 @@ KERNEL ?= template-app
 .PHONY: help setup doctor status \
         app refresh \
         pipeline ingestion transform notebooks \
-        db-import \
+        db-import db-status \
         ci test compile report \
         notebook-kernel clean reset-data
 
@@ -64,21 +69,20 @@ refresh:  ## Fetch fresh data, then open the dashboard (pipeline + app)
 
 ##@ Run the pipeline   (fetches live from SSB — avoid 07:55–08:15)
 
-pipeline:  ## Everything, in order: ingestion → transform → notebooks
+pipeline:  ## Fetch what is new from SSB, then rebuild the tables (FULL=1: everything; ONLY=06913)
 	@$(MAKE) ingestion
 	@$(MAKE) transform
-	@$(MAKE) notebooks
-	@printf "\n$(BOLD)Pipeline done.$(RESET) make report shows what was built.\n"
+	@printf "\n$(BOLD)Pipeline done.$(RESET) make db-status shows how far each source got.\n"
 
-ingestion:  ## Stage 1 only: fetch every source in 01_ingestion/ into 02_data/raw/
+ingestion:  ## Stage 1: new SSB periods + KLASS regions → raw_* tables in SQLite
 	@$(PY) 01_ingestion/run.py
 
-transform:  ## Stage 2 only: build 02_data/tables/ from 02_data/raw/
+transform:  ## Stage 2: raw_* → the tables pages read (no network)
 	@$(PY) -m backend.transform
 
-# Runs each notebook for its side effects — the storage.save() calls — and
-# discards the rendered copy, so executing never dirties the .ipynb files.
-notebooks:  ## Stage 3 only: execute every notebook in 03_notebooks/
+# Runs each notebook and discards the rendered copy, so executing never dirties
+# the .ipynb files. Not part of the pipeline: notebooks explore, they don't load.
+notebooks:  ## Execute every notebook in 03_notebooks/ (exploration — not part of the pipeline)
 	@echo "[notebooks] executing 03_notebooks/*.ipynb"
 	@$(PY) -m nbconvert --to notebook --execute --stdout --log-level=ERROR \
 		--ExecutePreprocessor.kernel_name=$(KERNEL) \
@@ -87,6 +91,9 @@ notebooks:  ## Stage 3 only: execute every notebook in 03_notebooks/
 	@echo "[notebooks] done"
 
 ##@ Database   (SQLite in 02_data/ is the master; Supabase Postgres is the replica)
+
+db-status:  ## How far each source has loaded, and the last pipeline runs
+	@$(PY) -m backend.status
 
 db-import:  ## Load the files in 02_data/tables/ into SQLite — no SSB fetch
 	@$(PY) -c "from backend import storage; storage.import_files()"

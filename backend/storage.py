@@ -208,22 +208,11 @@ def import_files(folder: Optional[Path] = None) -> list[str]:
     return imported
 
 
-# ── Raw files ─────────────────────────────────────────────────────────────────
-# Ingestion still writes 02_data/raw/ as files, which transform.py reads back.
-# FILE_FORMAT picks what it writes; reading accepts all three.
+# ── Files (make db-import) ─────────────────────────────────────────────────────
+# The warehouse replaced table files, but existing files can still be loaded
+# into it, in any of these formats.
 
 DATA_SUFFIXES = (".csv", ".parquet", ".xlsx", ".xls")
-
-
-def data_suffix() -> str:
-    """The extension ingestion writes, e.g. ".csv"."""
-    suffix = f".{config.FILE_FORMAT}"
-    if suffix not in DATA_SUFFIXES:
-        raise ValueError(
-            f"FILE_FORMAT={config.FILE_FORMAT!r} is not supported. "
-            f"Use one of: {', '.join(s.lstrip('.') for s in DATA_SUFFIXES)}."
-        )
-    return suffix
 
 
 def _code_columns(handle, suffix: str) -> dict:
@@ -246,19 +235,6 @@ def read_file(path: Path, *, codes_as_text: bool = False, **kwargs) -> pd.DataFr
         if suffix in (".xlsx", ".xls"):
             return pd.read_excel(handle, **kwargs)
         return pd.read_csv(handle, **kwargs)
-
-
-def write_frame(path: Path, df: pd.DataFrame) -> Path:
-    """Write a DataFrame to an explicit path, format taken from its extension."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    suffix = path.suffix.lower()
-    if suffix == ".parquet":
-        df.to_parquet(path, index=False)
-    elif suffix in (".xlsx", ".xls"):
-        df.to_excel(path, index=False)
-    else:
-        df.to_csv(path, index=False)
-    return path
 
 
 # ── Diagnostics ───────────────────────────────────────────────────────────────
