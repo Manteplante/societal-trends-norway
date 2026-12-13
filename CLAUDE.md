@@ -228,7 +228,7 @@ More rules:
 ## What CI enforces
 
 `make ci` runs locally and in GitHub Actions (every push, all three file
-formats on pull requests). Two guards define the contract:
+formats on pull requests, in one job). Two guards define the contract:
 
 - **`05_tests/test_app.py`** — every page must render without raising, *with
   `02_data/` empty*. This is what a fresh clone and a bucket-less deployment
@@ -277,7 +277,7 @@ re-run `make notebook-kernel` from the checkout you are working in.
 - Staging and inspecting is fine: `git add`, `git status`, `git diff`,
   `git log`, `git show`.
 - Never stage anything under `02_data/` (generated) or anything holding a
-  key: `.env`, `.streamlit/secrets.toml`, or a leftover `cloud-key.json`.
+  key: `.env`, `.streamlit/secrets.toml`, or any downloaded `*.json` key file.
 - When work is done, stage it and put the proposed commit message and PR text
   in the reply for the user to run.
 - PR text: 1000 words maximum — a hard ceiling; most PRs should land far under

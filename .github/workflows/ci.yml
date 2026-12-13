@@ -17,27 +17,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # GitHub labels the runs from the job name plus the matrix value, so these
-  # show up as "smoketest (csv)", "smoketest (parquet)", ...
+  # One job, one run: every file format is tested in sequence on the same
+  # runner, so a build shows up as a single check with a single summary.
   smoketest:
     runs-on: ubuntu-latest
 
     # A hung notebook kernel would otherwise inherit GitHub's 6-hour default.
-    timeout-minutes: 10
-
-    strategy:
-      fail-fast: false
-      matrix:
-        # Pushes run csv only — quick feedback, and almost no commit touches the
-        # format layer. Pull requests and manual runs cover all three before the
-        # change can reach main.
-        format: >-
-          ${{ github.event_name == 'push'
-              && fromJSON('["csv"]')
-              || fromJSON('["csv","parquet","xlsx"]') }}
+    # Sized for three pipeline runs back to back on pull requests.
+    timeout-minutes: 30
 
     env:
-      FILE_FORMAT: ${{ matrix.format }}
+      # Pushes run csv only — quick feedback, and almost no commit touches the
+      # format layer. Pull requests and manual runs cover all three before the
+      # change can reach main.
+      FORMATS: ${{ github.event_name == 'push' && 'csv' || 'csv parquet xlsx' }}
 
     steps:
       - uses: actions/checkout@v5
@@ -67,32 +60,44 @@ jobs:
       - name: Start report
         run: |
           {
-            echo "## 🧪 Smoke test — \`$FILE_FORMAT\`"
+            echo "## 🧪 Smoke test — \`${FORMATS// /\`, \`}\`"
             echo
-            echo "| Stage | Result |"
-            echo "| --- | --- |"
+            echo "| Format | Stage | Result |"
+            echo "| --- | --- | --- |"
           } >> "$GITHUB_STEP_SUMMARY"
 
       # 1. With no data at all: every page must render its empty state rather
       #    than crash. A checkout carries no data — 02_data/ is generated — so
       #    this is exactly the state a fresh clone and a bucket-less deploy see.
+      #    The empty state doesn't depend on the file format, so it runs once.
       - name: Pages render with no data
         run: |
           set -eo pipefail
           make ci 2>&1 | tee /tmp/empty.log
-          echo "| Pages render, no data | ✅ $(grep -oE '[0-9]+ passed' /tmp/empty.log | tail -1) |" >> "$GITHUB_STEP_SUMMARY"
+          echo "| — | Pages render, no data | ✅ $(grep -oE '[0-9]+ passed' /tmp/empty.log | tail -1) |" >> "$GITHUB_STEP_SUMMARY"
 
-      # 2. Then run the real ETL end to end. This is what `make ci` alone never
-      #    covered: a broken source, transform, or notebook is caught here.
-      - name: Run the pipeline
+      # 2. Per format, in sequence: run the real ETL end to end, check it built
+      #    tables, and render every page with that data in place. 02_data/ is
+      #    emptied between formats, or the previous format's files would be read
+      #    back and hide a broken writer. A failing format doesn't stop the
+      #    others — every format reports, then the step fails if any did.
+      - name: Pipeline and pages, per format
         run: |
-          set -eo pipefail
-          make pipeline 2>&1 | tee /tmp/pipeline.log
-          echo "| Pipeline | ✅ $(grep -cE '^\[ingest\]' /tmp/pipeline.log) raw file(s) fetched |" >> "$GITHUB_STEP_SUMMARY"
+          # The subshell must stand alone: inside an `if` or behind `||`, bash
+          # ignores its `set -e` and a failing stage would pass. Hence `$?`.
+          set +e
+          failed=""
+          for format in $FORMATS; do
+            echo "::group::$format"
+            (
+              set -eo pipefail
+              export FILE_FORMAT="$format"
+              find 02_data/raw 02_data/tables -mindepth 1 ! -name .gitkeep -delete
 
-      - name: Check the pipeline produced tables
-        run: |
-          uv run python - <<'PY'
+              make pipeline 2>&1 | tee "/tmp/pipeline-$format.log"
+              echo "| \`$format\` | Pipeline | ✅ $(grep -cE '^\[ingest\]' "/tmp/pipeline-$format.log") raw file(s) fetched |" >> "$GITHUB_STEP_SUMMARY"
+
+              uv run python - <<'PY'
           from backend import storage
 
           # Deliberately name-agnostic: rename your tables freely, this still
@@ -104,25 +109,35 @@ jobs:
           assert any(rows.values()), f"every table came out empty: {rows}"
           print(f"tables: {rows}")
           PY
-          echo "| Pipeline output | ✅ see the report below |" >> "$GITHUB_STEP_SUMMARY"
+              echo "| \`$format\` | Pipeline output | ✅ $(uv run python -c 'from backend import storage; print(len(storage.tables()))') table(s) |" >> "$GITHUB_STEP_SUMMARY"
 
-      # 3. Pages must also render with real data in place, not just empty.
-      - name: Pages render with data
-        run: |
-          set -eo pipefail
-          make ci 2>&1 | tee /tmp/data.log
-          echo "| Pages render, with data | ✅ $(grep -oE '[0-9]+ passed' /tmp/data.log | tail -1) |" >> "$GITHUB_STEP_SUMMARY"
+              make ci 2>&1 | tee "/tmp/data-$format.log"
+              echo "| \`$format\` | Pages render, with data | ✅ $(grep -oE '[0-9]+ passed' "/tmp/data-$format.log" | tail -1) |" >> "$GITHUB_STEP_SUMMARY"
+            )
+            status=$?
+            echo "::endgroup::"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::Failed on $format"
+              echo "| \`$format\` | — | ❌ failed, see the step log |" >> "$GITHUB_STEP_SUMMARY"
+              failed="$failed $format"
+            fi
+          done
+          if [ -n "$failed" ]; then
+            echo "FAILED_FORMATS=${failed# }" >> "$GITHUB_ENV"
+            exit 1
+          fi
 
       # What this pipeline actually is — sources, tables and their columns, and
       # which table each page reads. Derived by inspection, so it describes the
-      # pipeline you built rather than the example one.
+      # pipeline you built rather than the example one. The tables on disk are
+      # the last format's; the shape is the same for all of them.
       - name: Report what the pipeline built
         run: |
           {
             echo
             make report
             echo
-            echo "All checks passed for \`$FILE_FORMAT\`. 🎉"
+            echo "All checks passed for \`${FORMATS// /\`, \`}\`. 🎉"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report failure
@@ -131,5 +146,5 @@ jobs:
           {
             echo
             echo "> [!CAUTION]"
-            echo "> Failed on \`$FILE_FORMAT\`. Open the failing step above for the traceback."
+            echo "> Failed on \`${FAILED_FORMATS:-setup or the empty-data check}\`. Open the failing step above for the traceback."
           } >> "$GITHUB_STEP_SUMMARY"
