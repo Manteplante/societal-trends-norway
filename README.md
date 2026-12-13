@@ -405,8 +405,10 @@ st.plotly_chart(charts.style(px.line(df, x="year", y="value", color="Kjonn",
                 width="stretch")
 ```
 
-`PALETTE` is a fixed eight-hue categorical order, validated for colour-vision
-separation, lightness and chroma on a light surface. Charts sit on the app's
+`PALETTE` is a fixed eight-hue earthy categorical order — terracotta, teal,
+ochre, fjord blue, moss, plum, clay, brick — picked to sit with the terracotta
+accent and validated for colour-vision separation, lightness, chroma and 3:1
+contrast on the paper. Charts sit on the app's
 warm paper (`charts.SURFACE`, `#faf8f4`), which is also `backgroundColor` in
 `.streamlit/config.toml` (`test_theme.py` keeps them equal, along with
 `chartCategoricalColors`). Three rules come with it:
@@ -418,12 +420,14 @@ warm paper (`charts.SURFACE`, `#faf8f4`), which is also `backgroundColor` in
 - **Pass `category_orders` as well as the sequence.** Plotly maps colour by
   position in that list, so a longer list silently wraps — and a stable list is
   what stops a filter from repainting the series that survive it.
-- **Three of the eight hues sit below 3:1 contrast on the paper** (aqua,
-  yellow, magenta — the same three as on white). That is legal
-  only if the numbers are reachable without colour, which is why every page
-  keeps its table in a "Vis data" expander. Don't remove it.
+- **Re-validate before changing a hue or the order.** The separation holds
+  for adjacent slots in this order; swapping two can put a near-identical pair
+  side by side. Every page also keeps its table in a "Vis data" expander, so no
+  number depends on colour alone. Don't remove it.
 
-`style()` also forces whole-number axis ticks, leaving date and category axes
+`style()` also draws in the app's own fonts, gives tooltips a paper card,
+rounds bar ends, leaves a 2px paper gap between touching bars and a paper
+ring around markers, and forces whole-number axis ticks, leaving date and category axes
 alone, and pins `dtick=1` on a narrow range so integer formatting can't print
 the same label twice.
 
