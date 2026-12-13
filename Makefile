@@ -1,3 +1,13 @@
+# ══════════════════════════════════════════════════════════════════════════════
+#  Samfunnspuls — make targets
+#
+#  `make` on its own prints the menu below, grouped by what you are trying to do.
+#  Lines starting `##@` are section headers; `## text` after a target is its help.
+#
+#  Configuration comes from the environment — export it in ~/.bashrc. `.env` is
+#  only an example. `make doctor` shows what this shell can see.
+# ══════════════════════════════════════════════════════════════════════════════
+
 .DEFAULT_GOAL := help
 MAKEFLAGS += --no-print-directory
 
@@ -7,36 +17,68 @@ KERNEL ?= template-app
 # Recipes are prefixed with @ so make does not echo the command itself — the
 # scripts print their own progress, which is the part worth reading.
 
-.PHONY: help setup app pipeline ingestion transform notebooks notebook-kernel report doctor upload ci clean
+# Every target, because several share a name with a directory (`ingestion`)
+# and make would otherwise skip them as "up to date".
+.PHONY: help setup doctor status \
+        app refresh \
+        pipeline ingestion transform notebooks \
+        db-import \
+        ci test compile report \
+        notebook-kernel clean reset-data
 
-help:  ## Show this list
-	@awk 'BEGIN {FS = ":.*?## "} /^[a-z-]+:.*?## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+BOLD  := \033[1m
+DIM   := \033[2m
+RESET := \033[0m
 
-setup:  ## Install dependencies and the notebook kernel
+##@ Start here
+
+help:  ## Show this menu
+	@printf "\n$(BOLD)Samfunnspuls$(RESET) — usage: make $(DIM)<target>$(RESET)\n"
+	@awk 'BEGIN {FS = ":.*?## "} \
+		/^##@/ {printf "\n$(BOLD)%s$(RESET)\n", substr($$0, 5); next} \
+		/^[a-z-]+:.*?## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@printf "\n$(DIM)Typical day: make status → make pipeline → make app$(RESET)\n\n"
+
+setup:  ## First time on this machine: install dependencies + notebook kernel
 	@uv sync
 	@$(MAKE) notebook-kernel
+	@printf "\n$(BOLD)Next:$(RESET) make doctor, then make pipeline\n"
 
-app:  ## Run the Streamlit app
+doctor:  ## Is my configuration right? Checks settings and credentials (never prints them)
+	@$(PY) -m backend.doctor
+
+status:  ## Where do things stand? Config check + what the pipeline has built
+	@$(MAKE) doctor
+	@echo
+	@$(MAKE) report
+
+##@ Use the dashboard
+
+app:  ## Open the dashboard — reads local SQLite (DATA_SOURCE=postgres make app reads Supabase)
+	@$(PY) -c "from backend import storage; print(f'[app] reading {storage.describe()}')"
 	@uv run streamlit run app.py
 
-# ── The pipeline ──────────────────────────────────────────────────────────────
-# One command for the whole ETL. Each stage also runs on its own, and `ingestion`
-# is a no-op until you add a source module to 01_ingestion/.
+refresh:  ## Fetch fresh data, then open the dashboard (pipeline + app)
+	@$(MAKE) pipeline
+	@$(MAKE) app
 
-pipeline:  ## Run the whole ETL: ingestion -> tables -> notebooks
+##@ Run the pipeline   (fetches live from SSB — avoid 07:55–08:15)
+
+pipeline:  ## Everything, in order: ingestion → transform → notebooks
 	@$(MAKE) ingestion
 	@$(MAKE) transform
 	@$(MAKE) notebooks
+	@printf "\n$(BOLD)Pipeline done.$(RESET) make report shows what was built.\n"
 
-ingestion:  ## Fetch raw data into 02_data/raw/ (this stage only)
+ingestion:  ## Stage 1 only: fetch every source in 01_ingestion/ into 02_data/raw/
 	@$(PY) 01_ingestion/run.py
 
-transform:  ## Build 02_data/tables/ from 02_data/raw/
+transform:  ## Stage 2 only: build 02_data/tables/ from 02_data/raw/
 	@$(PY) -m backend.transform
 
 # Runs each notebook for its side effects — the storage.save() calls — and
 # discards the rendered copy, so executing never dirties the .ipynb files.
-notebooks:  ## Execute every notebook in 03_notebooks/
+notebooks:  ## Stage 3 only: execute every notebook in 03_notebooks/
 	@echo "[notebooks] executing 03_notebooks/*.ipynb"
 	@$(PY) -m nbconvert --to notebook --execute --stdout --log-level=ERROR \
 		--ExecutePreprocessor.kernel_name=$(KERNEL) \
@@ -44,28 +86,45 @@ notebooks:  ## Execute every notebook in 03_notebooks/
 		03_notebooks/*.ipynb > /dev/null
 	@echo "[notebooks] done"
 
-# ── Everything else ───────────────────────────────────────────────────────────
+##@ Database   (SQLite in 02_data/ is the master; Supabase Postgres is the replica)
 
-notebook-kernel:  ## Install/refresh the project Jupyter kernel
-	@$(PY) -m ipykernel install --user --name $(KERNEL) --display-name "Template App (.venv)"
+db-import:  ## Load the files in 02_data/tables/ into SQLite — no SSB fetch
+	@$(PY) -c "from backend import storage; storage.import_files()"
 
-doctor:  ## Check config and credentials, and say what is wrong
-	@$(PY) -m backend.doctor
+##@ Check your work
 
-report:  ## Print what the pipeline currently is: sources, tables, pages
-	@$(PY) -m backend.report
-
-# Pushes what 02_data/tables/ holds now — no SSB fetch. Needs SUPABASE_BUCKET and
-# the secret key; the pipeline uploads by itself when SUPABASE_UPLOAD=true.
-upload:  ## Upload 02_data/tables/ to the Supabase bucket as it is now
-	@$(PY) -c "from backend import storage; storage.upload_all()"
-
-ci:  ## Compile everything and smoke-test the app
-	@echo "[ci] compiling backend, ingestion, app and pages"
-	@$(PY) -m compileall -q backend 01_ingestion app.py 04_pages
+ci:  ## Before you commit: compile + full test suite (exactly what GitHub CI runs)
+	@$(MAKE) compile
 	@echo "[ci] rendering every page and checking the tables they read"
 	@uv run pytest 05_tests -v -ra --tb=short --no-header
 
-clean:  ## Remove __pycache__ directories and stray kernel sockets
+test:  ## Just the tests, quietly — fast feedback while editing
+	@uv run pytest 05_tests -q
+
+compile:  ## Just the syntax check of backend, ingestion, app and pages
+	@echo "[ci] compiling backend, ingestion, app and pages"
+	@$(PY) -m compileall -q backend 01_ingestion app.py 04_pages
+
+report:  ## What exists right now: sources, tables + columns, which page reads what
+	@$(PY) -m backend.report
+
+##@ Housekeeping
+
+notebook-kernel:  ## Point the Jupyter kernel at this checkout's .venv (if notebooks fail)
+	@$(PY) -m ipykernel install --user --name $(KERNEL) --display-name "Template App (.venv)"
+
+clean:  ## Remove caches and stray kernel sockets (never touches data)
 	@$(PY) -c "import pathlib, shutil; [shutil.rmtree(p, True) for p in pathlib.Path('.').rglob('__pycache__')]"
+	@rm -rf .pytest_cache
 	@rm -f 03_notebooks/kernel-ipc-*
+	@echo "[clean] caches removed"
+
+# Asks first, unless YES=1. Everything it deletes is rebuilt by `make pipeline`.
+reset-data:  ## Delete all generated data in 02_data/ (asks first; YES=1 skips the question)
+	@if [ "$(YES)" != "1" ]; then \
+		printf "Delete everything generated in 02_data/ (raw files, tables, the SQLite warehouse)? [y/N] "; \
+		read answer; [ "$$answer" = "y" ] || [ "$$answer" = "Y" ] || { echo "[reset-data] nothing deleted"; exit 0; }; \
+	fi; \
+	find 02_data/raw 02_data/tables -mindepth 1 ! -name .gitkeep -delete 2>/dev/null; \
+	rm -f 02_data/*.sqlite 02_data/*.sqlite-wal 02_data/*.sqlite-shm; \
+	echo "[reset-data] 02_data/ emptied — make pipeline rebuilds it"
