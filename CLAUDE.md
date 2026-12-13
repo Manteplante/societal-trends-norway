@@ -218,7 +218,7 @@ Each of these looks removable and is not.
 | `backend/` having no number | It is the only folder imported as a module. `from backend import storage` must stay statically resolvable. |
 | `app.py`'s explicit `st.navigation` | Streamlit only auto-discovers a folder literally named `pages/`. Ours is `04_pages/`. |
 | `set -eo pipefail` in CI's piped steps | Without it a failing test reports **green** — the pipe returns `tee`'s exit code. |
-| `timeout-minutes` on the CI job | A hung notebook kernel would otherwise run to GitHub's 6-hour default. |
+| `timeout-minutes` on the CI job | A hung test would otherwise run to GitHub's 6-hour default. |
 | `.PHONY` in the Makefile | Targets share names with directories (`ingestion`); without it make skips them as "up to date". |
 | `ttl` **and** `max_entries` on every cache | TTL bounds staleness, `max_entries` bounds memory. Both are needed. |
 | `.gitkeep` in `02_data/raw` and `tables` | Keeps the folders in git; `make db-import` reads `02_data/tables/`. |
@@ -239,8 +239,8 @@ More rules:
   columns) are English. Page tables keep their Norwegian names until a
   dedicated rename commit. SSB codes and text people read are never
   translated.
-- **`make ci` is the single entry point.** CI calls that same target — don't
-  inline commands into the workflow, or the two will drift.
+- **`make ci` is the single entry point.** CI calls that same target. Don't inline
+  commands into the workflow, or the two will drift.
 - **Notebook execution**: output is discarded on purpose. Don't switch to
   `--inplace`, and don't set nbconvert to IPC transport — it hangs on WSL and
   leaves stray `kernel-ipc-*` sockets.
@@ -256,8 +256,16 @@ More rules:
 
 ## What CI enforces
 
-`make ci` runs locally and in GitHub Actions (every push, in one job). Two
-guards define the contract:
+**CI runs synthetic tests only.** `ci.yml` runs `make ci` on every push and
+PR, against the fake SSB and KLASS in `05_tests/conftest.py`: no network, no
+warehouse, about a minute. CI never calls SSB's live API. To cover a change,
+extend the fakes and the tests. Never add a live fetch to CI.
+
+Real data is checked locally, as the user's step: `make pipeline`, then
+`make ci`. With a warehouse present, `test_page_tables.py` also checks the real
+tables.
+
+In `make ci`, two guards define the contract:
 
 - **`05_tests/test_app.py`** — every page must render without raising, *with
   no warehouse*. This is what a fresh clone and a deployment whose database is
@@ -271,8 +279,7 @@ Run `make ci` with no warehouse to prove your guards work. `test_star.py` and
 
 `make report` prints what the pipeline currently *is* — every source with its
 watermark and row counts, every table with its columns, and which table each page
-reads. CI appends it to the run summary, so each build shows the shape of the
-data it built. Use it to check your work after adding a source or a page.
+reads. Use it to check your work after adding a source or a page.
 
 `make doctor` checks the configuration and says what to look at — which
 credential sources are present, and a checklist when none of them connect. It

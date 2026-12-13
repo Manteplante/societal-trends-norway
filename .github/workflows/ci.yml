@@ -1,7 +1,9 @@
 name: ci
 
-# Runs on every push to every branch, so bugs surface while you are still on the
-# branch rather than at merge time.
+# Synthetic tests: the code against a fake SSB and KLASS (05_tests/conftest.py),
+# with no network and no warehouse. Fast, and independent of SSB being up, so
+# it runs on every push to every branch. CI never calls SSB's live API; real
+# data is checked locally, by running `make pipeline` and then `make ci`.
 on:
   push:
     branches: ['**']
@@ -17,134 +19,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One job, one run: every file format is tested in sequence on the same
-  # runner, so a build shows up as a single check with a single summary.
-  smoketest:
+  test:
+    name: Synthetic tests (fake SSB)
     runs-on: ubuntu-latest
 
-    # A hung notebook kernel would otherwise inherit GitHub's 6-hour default.
-    # Sized for three pipeline runs back to back on pull requests.
-    timeout-minutes: 30
-
-    env:
-      # Pushes run csv only — quick feedback, and almost no commit touches the
-      # format layer. Pull requests and manual runs cover all three before the
-      # change can reach main.
-      FORMATS: ${{ github.event_name == 'push' && 'csv' || 'csv parquet xlsx' }}
+    # Without a cap, a hung test would run to GitHub's 6-hour default.
+    timeout-minutes: 10
 
     steps:
       - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
 
-      - name: Install uv
-        run: |
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
-
-      # Keyed on the lockfile, so the download cache is reused until deps change.
-      - name: Cache uv downloads
-        uses: actions/cache@v5
+      # Installs uv and the Python in .python-version; caches downloads per uv.lock.
+      - uses: astral-sh/setup-uv@v6
         with:
-          path: ~/.cache/uv
-          key: uv-${{ runner.os }}-${{ hashFiles('uv.lock') }}
-          restore-keys: uv-${{ runner.os }}-
+          enable-cache: true
+          cache-dependency-glob: uv.lock
 
       - name: Install dependencies
         run: uv sync --frozen
 
-      - name: Install notebook kernel
-        run: make notebook-kernel
-
-      - name: Start report
-        run: |
-          {
-            echo "## 🧪 Smoke test — \`${FORMATS// /\`, \`}\`"
-            echo
-            echo "| Format | Stage | Result |"
-            echo "| --- | --- | --- |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      # 1. With no data at all: every page must render its empty state rather
-      #    than crash. A checkout carries no data — 02_data/ is generated — so
-      #    this is exactly the state a fresh clone and a bucket-less deploy see.
-      #    The empty state doesn't depend on the file format, so it runs once.
-      - name: Pages render with no data
+      # `make ci` is the single entry point — the same target you run locally.
+      # A checkout carries no warehouse, so every page must render its empty
+      # state here, as on a fresh clone. pipefail, or `tee` turns a failure green.
+      - name: make ci
         run: |
           set -eo pipefail
-          make ci 2>&1 | tee /tmp/empty.log
-          echo "| — | Pages render, no data | ✅ $(grep -oE '[0-9]+ passed' /tmp/empty.log | tail -1) |" >> "$GITHUB_STEP_SUMMARY"
-
-      # 2. Per format, in sequence: run the real ETL end to end, check it built
-      #    tables, and render every page with that data in place. 02_data/ is
-      #    emptied between formats, or the previous format's files would be read
-      #    back and hide a broken writer. A failing format doesn't stop the
-      #    others — every format reports, then the step fails if any did.
-      - name: Pipeline and pages, per format
-        run: |
-          # The subshell must stand alone: inside an `if` or behind `||`, bash
-          # ignores its `set -e` and a failing stage would pass. Hence `$?`.
-          set +e
-          failed=""
-          for format in $FORMATS; do
-            echo "::group::$format"
-            (
-              set -eo pipefail
-              export FILE_FORMAT="$format"
-              find 02_data/raw 02_data/tables -mindepth 1 ! -name .gitkeep -delete
-
-              make pipeline 2>&1 | tee "/tmp/pipeline-$format.log"
-              echo "| \`$format\` | Pipeline | ✅ $(grep -cE '^\[ingest\]' "/tmp/pipeline-$format.log") raw file(s) fetched |" >> "$GITHUB_STEP_SUMMARY"
-
-              uv run python - <<'PY'
-          from backend import storage
-
-          # Deliberately name-agnostic: rename your tables freely, this still
-          # checks the pipeline produced something real.
-          tables = storage.tables()
-          assert tables, "the pipeline produced no tables at all"
-
-          rows = {name: len(storage.load(name)) for name in tables}
-          assert any(rows.values()), f"every table came out empty: {rows}"
-          print(f"tables: {rows}")
-          PY
-              echo "| \`$format\` | Pipeline output | ✅ $(uv run python -c 'from backend import storage; print(len(storage.tables()))') table(s) |" >> "$GITHUB_STEP_SUMMARY"
-
-              make ci 2>&1 | tee "/tmp/data-$format.log"
-              echo "| \`$format\` | Pages render, with data | ✅ $(grep -oE '[0-9]+ passed' "/tmp/data-$format.log" | tail -1) |" >> "$GITHUB_STEP_SUMMARY"
-            )
-            status=$?
-            echo "::endgroup::"
-            if [ "$status" -ne 0 ]; then
-              echo "::error::Failed on $format"
-              echo "| \`$format\` | — | ❌ failed, see the step log |" >> "$GITHUB_STEP_SUMMARY"
-              failed="$failed $format"
-            fi
-          done
-          if [ -n "$failed" ]; then
-            echo "FAILED_FORMATS=${failed# }" >> "$GITHUB_ENV"
-            exit 1
-          fi
-
-      # What this pipeline actually is — sources, tables and their columns, and
-      # which table each page reads. Derived by inspection, so it describes the
-      # pipeline you built rather than the example one. The tables on disk are
-      # the last format's; the shape is the same for all of them.
-      - name: Report what the pipeline built
-        run: |
-          {
-            echo
-            make report
-            echo
-            echo "All checks passed for \`${FORMATS// /\`, \`}\`. 🎉"
-          } >> "$GITHUB_STEP_SUMMARY"
+          make ci 2>&1 | tee /tmp/ci.log
+          echo "## 🧪 Synthetic tests (fake SSB) — ✅ $(grep -oE '[0-9]+ passed' /tmp/ci.log | tail -1)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Report failure
         if: failure()
         run: |
           {
+            echo "## 🧪 Synthetic tests (fake SSB) — ❌"
             echo
             echo "> [!CAUTION]"
-            echo "> Failed on \`${FAILED_FORMATS:-setup or the empty-data check}\`. Open the failing step above for the traceback."
+            echo "> Open the failing step above for the traceback. \`make ci\` reproduces it locally."
           } >> "$GITHUB_STEP_SUMMARY"
