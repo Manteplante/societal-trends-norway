@@ -70,8 +70,7 @@ def test_periods_to_fetch():
 
 # ── The delivery build ────────────────────────────────────────────────────────
 
-# The exact headers of the tables the SSB notebook built (02_data/tables/*.csv
-# before the warehouse), in order. Pages read these columns.
+# The exact columns of each page table, in order. Pages read these columns.
 DELIVERY_COLUMNS = {
     "befolkning_endringer": "region_code,region,region_level,fylke,year,befolkning_1_januar,levendefodte,dode,fodselsoverskudd,innflyttinger,utflyttinger,folketilvekst",
     "familier_familietype": "region_code,region,region_level,fylke,year,familietype_code,familietype,familier,andel",
