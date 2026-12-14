@@ -1,4 +1,4 @@
-"""Sykehjemsbeboere — reads `sykehjemsbeboere`, saved by the SSB notebook.
+"""Sykehjemsbeboere — reads `sykehjemsbeboere`, built by `delivery.sykehjemsbeboere()`.
 
 SSB table 12292: beboere i sykehjem, per fylke and kommune, from 2024 — the
 first year today's administrative units existed.

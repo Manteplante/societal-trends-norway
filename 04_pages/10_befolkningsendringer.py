@@ -1,4 +1,4 @@
-"""Befolkningsendringer — reads `befolkning_endringer`, saved by the SSB notebook.
+"""Befolkningsendringer — reads `befolkning_endringer`, built by `delivery.befolkning_endringer()`.
 
 SSB table 06913: befolkning 1. januar and the year's births, deaths and moves,
 per fylke and kommune, from 2024 — the first year today's administrative units

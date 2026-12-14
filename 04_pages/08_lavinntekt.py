@@ -1,4 +1,4 @@
-"""Lavinntekt — reads `lavinntekt_eu60`, saved by the SSB notebook.
+"""Lavinntekt — reads `lavinntekt_eu60`, built by `delivery.lavinntekt_eu60()`.
 
 SSB table 06947: personer i privathusholdninger med inntekt etter skatt per
 forbruksenhet under 60 % av medianen (EU-skala), per fylke and kommune, from

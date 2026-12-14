@@ -1,4 +1,4 @@
-"""Befolkning — reads `befolkning_aldersgrupper`, saved by the SSB notebook.
+"""Befolkning — reads `befolkning_aldersgrupper`, built by `delivery.befolkning_aldersgrupper()`.
 
 SSB table 05810: the population by age band and sex, 1845 to today.
 """
