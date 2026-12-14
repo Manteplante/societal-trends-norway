@@ -308,7 +308,8 @@ paste it anywhere.
 | `check-database` says DIFF after a push | something else wrote to Postgres; `make push` again repairs it |
 | `doctor` flags the transaction pooler | use the Session pooler URI (port 5432) |
 | `doctor` flags the direct host | same — the direct host is IPv6-only |
-| `doctor` flags `[YOUR-PASSWORD]`, or login fails | the placeholder (`[YOUR-DATABASE-PASSWORD]` in today's dashboard) or its brackets are still in the URL |
+| `doctor` flags a `[YOUR-…PASSWORD]` placeholder | Supabase's placeholder, or its brackets, is still in the URL; put the database password there |
+| `doctor` flags a `<…>` placeholder | a template was copied as it is (`<ref>`, `<password>`, `<host>`); copy the real URI from Supabase → Connect |
 | `SUPABASE_DB_URL` not set right after editing `~/.bashrc` | the terminal predates the edit; open a new one |
 | Works in the terminal, not in a tool | that tool doesn't read `~/.bashrc` (see above) |
 | Everything was fine, now empty | free-tier projects pause when idle; resume it in the dashboard |
