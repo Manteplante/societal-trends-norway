@@ -1,0 +1,32 @@
+name: release-please
+
+# On every push to main, release-please reads the Conventional Commit messages
+# since the last release and keeps one release PR up to date: the next version
+# in pyproject.toml and uv.lock, plus CHANGELOG.md. Merging that PR tags the
+# release (vX.Y.Z) and publishes a GitHub release.
+#
+# Only `feat` (minor bump; pre-1.0) and `fix` (patch bump) make a release.
+# Every other type — chore, docs, ci, refactor, test, deps — is hidden in
+# release-please-config.json and never cuts one on its own.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write        # the release commit, the tag and the GitHub release
+  pull-requests: write   # the release PR
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: googleapis/release-please-action@v4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

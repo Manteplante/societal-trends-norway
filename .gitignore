@@ -25,3 +25,5 @@ kernel-ipc-*
 # Personal Claude Code overrides; the shared rules are .claude/settings.json
 .claude/settings.local.json
 !.claude/settings.json
+!release-please-config.json
+!.release-please-manifest.json
