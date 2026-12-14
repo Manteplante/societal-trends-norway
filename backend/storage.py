@@ -26,6 +26,7 @@ each other (`make check-database`).
 from __future__ import annotations
 
 import io
+import re
 from pathlib import Path
 from typing import Optional
 
@@ -257,8 +258,15 @@ def _url_shape(url: str) -> list[str]:
     elif ".supabase.co" in url:
         notes.append("  ! it is the DIRECT connection, which is IPv6-only. If it does not connect,")
         notes.append("    use the session pooler URI instead (Supabase → Connect → Session pooler).")
-    if "[YOUR-PASSWORD]" in url:
-        notes.append("  ✗ it still contains the [YOUR-PASSWORD] placeholder")
+    # Placeholders copied along with the URL: Supabase's [YOUR-PASSWORD] /
+    # [YOUR-DATABASE-PASSWORD] (the name has changed before), and the <ref>,
+    # <password>, <host> of a template in the docs. Named, never quoted.
+    if re.search(r"\[YOUR[-_A-Z]*\]", url, re.IGNORECASE):
+        notes.append("  ✗ it still contains Supabase's [YOUR-…PASSWORD] placeholder — replace it,")
+        notes.append("    brackets included, with the database password")
+    if re.search(r"<[^<>]*>", url):
+        notes.append("  ✗ it still contains a <…> placeholder from a template (like <ref>, <password>")
+        notes.append("    or <host>) — copy the real URI from Supabase → Connect → Session pooler")
     return notes
 
 
