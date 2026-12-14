@@ -324,6 +324,10 @@ re-run `make notebook-kernel` from the checkout you are working in.
   or this file, and the PR links to it.
 - Small commits: code and docs separately, handed over as ordered
   `git add` / `git commit` blocks.
+- **Commit types drive releases** (release-please): only `feat` and `fix`
+  cut a release. Use `chore`, `docs`, `ci`, `refactor` or `test` for anything
+  that isn't a user-facing feature or fix. PR titles follow the same format,
+  because a squash merge uses them. `docs/development.md` has the details.
 
 ## Dependencies
 

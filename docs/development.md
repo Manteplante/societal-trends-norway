@@ -12,6 +12,7 @@ and hand work over.
 - [Notebooks](#notebooks)
 - [Tests and CI](#tests-and-ci)
 - [Git workflow](#git-workflow)
+- [Releases and dependency updates](#releases-and-dependency-updates)
 - [Windows, without WSL](#windows-without-wsl)
 - [Troubleshooting](#troubleshooting)
 
@@ -189,6 +190,40 @@ fixture gives each test a throwaway SQLite, a fake SSB and a fake KLASS.
   every branch.
 - Dependencies: `uv add <pkg>` (or `uv add --dev`), and commit `pyproject.toml`
   and `uv.lock` together. Never `pip install`.
+
+## Releases and dependency updates
+
+**Releases come from commit messages** ([Conventional
+Commits](https://www.conventionalcommits.org)), through release-please
+(`.github/workflows/release-please.yml`, `release-please-config.json`):
+
+| Commit type | Effect |
+|---|---|
+| `feat: …` | next release bumps the minor version (0.1.0 → 0.2.0) |
+| `fix: …` | next release bumps the patch version (0.2.0 → 0.2.1) |
+| `feat!:` / `BREAKING CHANGE:` | minor too, until 1.0 (`bump-minor-pre-major`) |
+| `chore`, `docs`, `ci`, `refactor`, `test`, `deps`, … | **no release** and not in the changelog |
+
+On every push to `main`, release-please updates one open **release PR**:
+the version in `pyproject.toml` and `uv.lock`, plus `CHANGELOG.md`. Merging
+that PR tags `vX.Y.Z` and publishes a GitHub release. Nothing is released
+until you merge it.
+
+If you squash-merge, the **PR title** becomes the commit message, so it must
+follow the same format.
+
+**Dependabot** (`.github/dependabot.yml`) opens update PRs every Monday at
+06:00 Oslo time:
+- Python (`uv`): minor and patch bumps grouped into one PR, each major bump in
+  its own PR. Prefix `chore(deps)`.
+- GitHub Actions: all grouped into one PR. Prefix `ci(deps)`.
+
+Neither prefix cuts a release on its own. Review a Dependabot PR like any
+other: CI runs `make ci` on it.
+
+**One-time repo settings** (Settings → Actions → General → Workflow
+permissions): tick **Allow GitHub Actions to create and approve pull
+requests**, or release-please can't open its PR.
 
 ## Windows, without WSL
 
