@@ -45,12 +45,10 @@ LAYERS = (("raw_", "raw"), ("dim_", "dim"), ("fact_", "fact"), ("etl_", "etl"))
 
 # Push order: dimensions before the facts that point at them, delivery last, so
 # a reader of the replica never sees a fact whose key is not there yet.
-PUSH_ORDER = {"etl": 0, "dim": 1, "fact": 2, "raw": 3, "delivery": 4, "figure": 5}
+PUSH_ORDER = {"etl": 0, "dim": 1, "fact": 2, "raw": 3, "delivery": 4}
 
 
 def layer(name: str) -> str:
-    if name == "figures":
-        return "figure"
     for prefix, label in LAYERS:
         if name.startswith(prefix):
             return label
@@ -93,15 +91,7 @@ etl_runs = Table(
     Column(ROW_HASH, Text, nullable=False),
 )
 
-figures = Table(
-    "figures",
-    metadata,
-    Column("name", Text, primary_key=True),
-    Column("png", LargeBinary, nullable=False),
-    Column(ROW_HASH, Text, nullable=False),
-)
-
-FIXED = {t.name: t for t in (etl_tables, etl_watermark, etl_runs, figures)}
+FIXED = {t.name: t for t in (etl_tables, etl_watermark, etl_runs)}
 
 
 def column_type(series: pd.Series):

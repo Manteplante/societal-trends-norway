@@ -33,7 +33,6 @@ def test_reads_soft_fail_without_a_database(warehouse):
     assert storage.load("anything").empty
     assert storage.tables() == []
     assert storage.sql("select * from nowhere").empty
-    assert storage.load_figure("nothing") is None
     assert not warehouse.exists(), "a read must never create the database file"
 
 

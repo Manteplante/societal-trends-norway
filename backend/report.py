@@ -2,7 +2,7 @@
 
     make report
 
-Sources, tables (with their columns), figures, and which table each page reads
+Sources, tables (with their columns), and which table each page reads
 — derived by inspection, so it describes *your* pipeline rather than the
 example one. CI appends this to the run summary, so every build shows the shape
 of the data it just built.
@@ -21,8 +21,8 @@ from . import config, ingest, storage
 ROOT = config.ROOT
 INGESTION, PAGES = ROOT / "01_ingestion", ROOT / "04_pages"
 
-# storage.load("name") / storage.load_figure("name"), literal arguments only.
-CALL = re.compile(r"""storage\.(load|load_figure)\(\s*["']([^"']+)["']""")
+# storage.load("name"), literal arguments only.
+CALL = re.compile(r"""storage\.load\(\s*["']([^"']+)["']""")
 
 MAX_COLUMNS = 8  # keep the table readable when a frame is very wide
 
@@ -46,12 +46,12 @@ def sources() -> list[tuple[str, str, str]]:
 
 
 def pages() -> list[tuple[str, list[str]]]:
-    """(page filename, what it loads) for every page — figures marked as such."""
+    """(page filename, the tables it loads) for every page."""
     found = []
     for path in sorted(PAGES.glob("[0-9]*.py")):
         seen: list[str] = []
-        for kind, name in CALL.findall(path.read_text(encoding="utf-8")):
-            label = f"`{name}`" + (" _(figure)_" if kind == "load_figure" else "")
+        for name in CALL.findall(path.read_text(encoding="utf-8")):
+            label = f"`{name}`"
             if label not in seen:
                 seen.append(label)
         found.append((path.name, seen))
@@ -82,9 +82,6 @@ def main() -> None:
             out.append(f"| `{name}` | {len(df):,} | {shown or '—'} |")
     else:
         out += ["", "_No tables yet — run `make pipeline`._"]
-
-    figures = storage.figures()
-    out += ["", "### Figures", "", ", ".join(f"`{f}`" for f in figures) or "_None._"]
 
     out += ["", "### Pages", "", "| Page | Reads |", "| --- | --- |"]
     for name, loads in pages():

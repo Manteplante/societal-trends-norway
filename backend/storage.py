@@ -5,8 +5,6 @@
     tables()                                 -> ["befolkning_endringer", ...]
     sql("select ... from fact_x join dim_region using (region_sk)")  -> DataFrame
 
-    save_figure("trend", fig) / load_figure("trend") / figures()
-
 Pick where reads come from — SQLite (local, the default) or Supabase Postgres:
 
     DATA_SOURCE=postgres make app             # per process (or export it in ~/.bashrc)
@@ -25,7 +23,6 @@ each other (`make check-database`).
 
 from __future__ import annotations
 
-import io
 import re
 from pathlib import Path
 from typing import Optional
@@ -110,23 +107,8 @@ def sql(query: str, *, source: Optional[str] = None, params: Optional[dict] = No
 def tables(source: Optional[str] = None) -> list[str]:
     """Names of every data table (raw, dims, facts, delivery) — bookkeeping excluded."""
     found = db.tables(source or _SOURCE)
-    return [t for t in found if schema.layer(t) not in ("etl", "figure")]
+    return [t for t in found if schema.layer(t) != "etl"]
 
-
-@_cache(ttl=600, max_entries=8)
-def load_figure(name: str, *, source: Optional[str] = None) -> Optional[bytes]:
-    """A saved PNG by name, for `st.image`. None if it isn't there."""
-    df = db.read("figures", source or _SOURCE)
-    if df.empty:
-        return None
-    match = df.loc[df["name"] == name, "png"]
-    return bytes(match.iloc[0]) if len(match) else None
-
-
-def figures(source: Optional[str] = None) -> list[str]:
-    """Names of every saved figure."""
-    df = db.read("figures", source or _SOURCE, columns=["name"])
-    return sorted(df["name"]) if not df.empty else []
 
 
 # ── Writing (SQLite only; raises on failure) ──────────────────────────────────
@@ -173,18 +155,10 @@ def save(
     return counts
 
 
-def save_figure(name: str, fig, dpi: int = 150) -> None:
-    """Write a Matplotlib figure as PNG into the warehouse's `figures` table."""
-    buffer = io.BytesIO()
-    fig.savefig(buffer, format="png", dpi=dpi, bbox_inches="tight")
-    db.write("figures", pd.DataFrame([{"name": name, "png": buffer.getvalue()}]), ["name"])
-    print(f"[storage] figure {name}")
-
-
 def import_files(folder: Optional[Path] = None) -> list[str]:
     """Load every table file in `folder` (default 02_data/tables/) into SQLite.
 
-    One table per file, named after it; PNGs become figures. No SSB fetch — for
+    One table per file, named after it. No SSB fetch — for
     moving existing files into the warehouse. `*_code` columns are read as text,
     so SSB codes keep their leading zeros ("0301", not 301).
     """
@@ -196,10 +170,7 @@ def import_files(folder: Optional[Path] = None) -> list[str]:
 
     for path in sorted(folder.iterdir()):
         suffix = path.suffix.lower()
-        if suffix == ".png":
-            db.write("figures", pd.DataFrame([{"name": path.stem, "png": path.read_bytes()}]), ["name"])
-            print(f"[storage] figure {path.stem}")
-        elif suffix in DATA_SUFFIXES:
+        if suffix in DATA_SUFFIXES:
             df = read_file(path, codes_as_text=True)
             save(path.stem, df)
         else:
