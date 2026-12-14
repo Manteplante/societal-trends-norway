@@ -292,9 +292,10 @@ safe to paste into an issue or a CI log. Keep it that way — do not "improve" i
 by adding the underlying exception. `05_tests/test_storage_db.py` checks this,
 along with soft reads and hard writes.
 
-One environment gotcha: `make notebook-kernel` installs the `template-app`
-kernel **user-globally**, so running it from a second checkout repoints the
-kernel at that checkout's `.venv` and breaks `make notebooks` in the first. If
+One environment gotcha: `make notebook-kernel` installs the
+`official-societal-tendencies` kernel **user-globally**, so running it from a
+second checkout of this project repoints the kernel at that checkout's `.venv`
+and breaks `make notebooks` in the first. If
 notebooks start failing with `No such file or directory: .../.venv/bin/python3`,
 re-run `make notebook-kernel` from the checkout you are working in.
 

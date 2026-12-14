@@ -413,7 +413,7 @@ the two match.
 | `SQLITE_PATH` | `02_data/warehouse.sqlite` | the local warehouse |
 | `SUPABASE_DB_URL` | *(empty)* | Supabase session pooler URI — `~/.bashrc`, never committed |
 | `SUPABASE_DB_SCHEMA` | `samfunn` | the Postgres schema |
-| `APP_NAME` / `APP_ICON` | *Testing ssb wrapper and streamlit deployment* / 📦 | browser tab |
+| `APP_NAME` / `APP_ICON` | *Official societal tendencies* / 📦 | browser tab |
 | `FULL` / `ONLY` | *(empty)* | for `make pipeline`: refetch everything / one SSB table |
 
 Only `backend/config.py` reads settings, in the order shell (`~/.bashrc`) →

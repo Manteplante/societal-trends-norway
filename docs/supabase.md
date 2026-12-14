@@ -270,7 +270,7 @@ owner password there.
 
 What a push copies, in this order:
 
-1. dimensions, then facts, `raw_*`, the page tables and `figures`;
+1. dimensions, then facts, `raw_*` and the page tables;
 2. the bookkeeping (`etl_watermark`, `etl_runs`);
 3. the registry `etl_tables`, last, so once it lands every table it names is
    complete.
