@@ -46,10 +46,6 @@ def _deployed(name: str, default: str = "") -> str:
     return default
 
 
-def _flag(name: str) -> bool:
-    return _text(name).lower() in {"1", "true", "yes", "on"}
-
-
 def _dir(name: str, default: str) -> Path:
     raw = Path(_text(name, default)).expanduser()
     return raw if raw.is_absolute() else (ROOT / raw).resolve()
