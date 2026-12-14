@@ -26,13 +26,16 @@ bookkeeping — under the same names.
 |---|---|---|
 | Where | `02_data/warehouse.sqlite` | your project, schema `samfunn` |
 | Role | **master** — the pipeline writes here | **replica** — receives a copy |
-| Written by | `make pipeline` | `make push` *(coming next — see [Sync](#sync-make-push-pull-check-database))* |
+| Written by | `make pipeline` | `make push` (see [Sync](#sync-make-push-pull-check-database)) |
 | Read by | `make app`, notebooks, scripts | a deployed app, or `DATA_SOURCE=postgres` locally |
 
 Two rules follow, and the code enforces both:
 
 - **Nothing writes to Postgres directly.** `storage.save(..., source="postgres")`
-  raises. Anything changed by hand in Postgres is overwritten by the next push.
+  raises. Only `make push` writes there. Rows added or deleted by hand in
+  Postgres are put back by the next push, but a value edited by hand is not
+  noticed: sync compares each row's stored `_row_hash`, and a hand edit leaves
+  that unchanged.
 - **Reads soft-fail.** An unreachable or paused project gives empty tables, so
   pages show their empty state instead of crashing. Writes raise.
 
@@ -255,25 +258,54 @@ owner password there.
 
 ## Sync: `make push`, `pull`, `check-database`
 
-> **Not built yet. It's the next commit.** Until then the Supabase schema
-> stays empty unless you fill it yourself. This section describes the planned
-> design.
+`backend/sync.py`. All of them read `SUPABASE_DB_URL`, and stop with
+"export it in ~/.bashrc" when it isn't set.
 
 | Target | Does |
 |---|---|
-| `make push` | SQLite → Postgres: creates missing tables, upserts the rows whose `_row_hash` differs, deletes rows gone from SQLite. One transaction per table; prints inserted / updated / deleted. |
-| `make pull` | Postgres → SQLite, to rebuild the local master on a new machine |
-| `make check-database` | per table: row count, watermark and a digest of every `(key, _row_hash)`; prints OK/DIFF and exits 1 on drift |
-| `make sync` | `make pipeline` + `make push` — what a scheduled job runs |
+| `make push` | SQLite → Postgres. Creates missing tables and the `samfunn` schema, upserts the rows whose `_row_hash` differs, and deletes rows gone from SQLite. One transaction per table. Prints new / changed / removed / unchanged per table. |
+| `make check-database` | Per table: row count and a digest of every `(key, _row_hash)` on both sides. Prints OK / DIFF / MISSING and exits 1 if any table isn't OK. |
+| `make pull` | Postgres → SQLite, to rebuild the local master on a new machine. Refuses if SQLite already has tables; `make pull FORCE=1` overwrites. |
+| `make sync` | `make pipeline` + `make push`: what a scheduled job runs. |
 
-Every table has a primary key and a `_row_hash`, so a push sends only what
-changed, and both databases end up with the same surrogate keys.
+What a push copies, in this order:
+
+1. dimensions, then facts, `raw_*`, the page tables and `figures`;
+2. the bookkeeping (`etl_watermark`, `etl_runs`);
+3. the registry `etl_tables`, last, so once it lands every table it names is
+   complete.
+
+Dimensions go before the facts that point at them, so a reader of the replica
+never sees a fact whose key isn't there yet.
+
+**Hashes are copied, not recomputed.** Each row's `_row_hash` is computed once,
+when SQLite is written, and travels with the row. A float or timestamp that
+comes back from Postgres slightly differently can't fake a change, so a second
+push writes 0 rows. Both databases also end up with the same surrogate keys.
+
+**Tables only in Postgres** (renamed or dropped locally) are reported, never
+dropped. Drop them by hand in the SQL editor if they're unwanted.
+
+**Typical first run:**
+
+```bash
+make push             # every table created; "new" = SQLite's row counts
+make check-database   # every table OK, exit 0
+make push             # again: 0 rows written
+```
+
+**Errors never print the URL.** A failure prints the table and the error's
+class name. To see the driver's full message, re-run with `TRACE=1`. That
+message can include the database user or host, so read it yourself and don't
+paste it anywhere.
 
 ## Troubleshooting
 
 | Symptom | Look at |
 |---|---|
-| Pages empty with `DATA_SOURCE=postgres` | `make doctor`; has anything been pushed yet? |
+| Pages empty with `DATA_SOURCE=postgres` | `make doctor`; has anything been pushed yet? (`make check-database`) |
+| `push` failed with only a class name | re-run with `TRACE=1` for the driver's message; read it, don't paste it |
+| `check-database` says DIFF after a push | something else wrote to Postgres; `make push` again repairs it |
 | `doctor` flags the transaction pooler | use the Session pooler URI (port 5432) |
 | `doctor` flags the direct host | same — the direct host is IPv6-only |
 | `doctor` flags `[YOUR-PASSWORD]`, or login fails | the placeholder (`[YOUR-DATABASE-PASSWORD]` in today's dashboard) or its brackets are still in the URL |

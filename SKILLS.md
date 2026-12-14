@@ -286,9 +286,9 @@ Run `make ci` with no warehouse to prove the guard works.
   printing it.
 - **Outage memory:** after one failed connection, soft Postgres reads skip
   for 60 s, so a paused project can't stall every page.
-- **Sync:** `make push`, `make pull` and `make check-database` are **not built
-  yet**. Until they are, Postgres is empty unless filled by hand.
-  `docs/supabase.md` has the setup.
+- **Sync:** `make push` copies SQLite to Postgres (changed rows only),
+  `make check-database` checks that they match, and `make pull` rebuilds SQLite
+  from Postgres. `docs/supabase.md` has the setup and the details.
 
 ---
 
