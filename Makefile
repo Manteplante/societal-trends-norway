@@ -17,7 +17,7 @@ KERNEL ?= template-app
 # Run options for the pipeline, passed to the scripts as environment:
 #   make pipeline FULL=1        ignore watermarks, refetch every period
 #   make pipeline ONLY=06913    only sources whose name or SSB table id matches
-export FULL ONLY
+export FULL ONLY FORCE TRACE
 
 # Recipes are prefixed with @ so make does not echo the command itself — the
 # scripts print their own progress, which is the part worth reading.
@@ -27,7 +27,7 @@ export FULL ONLY
 .PHONY: help setup doctor status \
         app refresh \
         pipeline ingestion transform notebooks \
-        db-import db-status \
+        db-import db-status push pull check-database sync \
         ci test compile report \
         notebook-kernel clean reset-data
 
@@ -97,6 +97,19 @@ db-status:  ## How far each source has loaded, and the last pipeline runs
 
 db-import:  ## Load the files in 02_data/tables/ into SQLite — no SSB fetch
 	@$(PY) -c "from backend import storage; storage.import_files()"
+
+push:  ## Copy SQLite → Supabase (changed rows only)
+	@$(PY) -m backend.sync push
+
+check-database:  ## Is Supabase in sync with SQLite? Exits 1 on drift
+	@$(PY) -m backend.sync check
+
+pull:  ## Rebuild local SQLite from Supabase (new machine; FORCE=1 overwrites)
+	@$(PY) -m backend.sync pull
+
+sync:  ## Fetch from SSB, rebuild, then push to Supabase (pipeline + push)
+	@$(MAKE) pipeline
+	@$(MAKE) push
 
 ##@ Check your work
 

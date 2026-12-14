@@ -131,6 +131,12 @@ def engine(source: Optional[str] = None) -> Engine:
                 "SUPABASE_DB_URL is not set — export it in ~/.bashrc (see .env.example). "
                 "Run `make doctor`."
             )
+        if url.startswith("sqlite:"):
+            # A second SQLite file standing in for Supabase: the sync tests use
+            # one, so CI exercises push / pull / check with no Postgres server.
+            eng = create_engine(url)
+            _ENGINES[cache_key] = eng
+            return eng
         eng = create_engine(
             _driver_url(url),
             pool_pre_ping=True,
@@ -197,7 +203,7 @@ def _begin(source: str) -> Iterator:
     try:
         eng = engine(source)
         with eng.begin() as conn:
-            if source == "postgres":
+            if conn.dialect.name == "postgresql":
                 conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{config.SUPABASE_DB_SCHEMA}"'))
                 conn.execute(text(f'SET search_path TO "{config.SUPABASE_DB_SCHEMA}"'))
             yield conn
@@ -383,6 +389,7 @@ def write(
     mode: str = "upsert",
     order_by: Optional[list[str]] = None,
     source: str = "sqlite",
+    keep_hash: bool = False,
 ) -> dict[str, int]:
     """Upsert `df` into `name` on `key`; with mode="replace", also delete keys not in `df`.
 
@@ -390,6 +397,10 @@ def write(
     `_row_hash` and skipped — so a re-run that brings nothing new writes
     nothing. Returns {"inserted", "updated", "deleted", "unchanged"}.
     Raises on any failure; nothing is half-written (one transaction).
+
+    keep_hash=True trusts the `_row_hash` column `df` already carries instead of
+    recomputing it — for `sync`, which copies a table between the databases and
+    must keep the hashes SQLite computed (see `schema`).
     """
     if mode not in ("upsert", "replace"):
         raise ValueError(f"mode={mode!r} — use 'upsert' or 'replace'")
@@ -398,8 +409,12 @@ def write(
         dupes = df[df.duplicated(subset=key, keep=False)].head(5)
         raise WarehouseError(f"{name}: duplicate keys on {key}, e.g.\n{dupes[key].to_string(index=False)}")
 
-    df = df.drop(columns=[schema.ROW_HASH], errors="ignore").reset_index(drop=True)
-    df[schema.ROW_HASH] = row_hashes(df)
+    df = df.reset_index(drop=True)
+    given = df[schema.ROW_HASH] if keep_hash and schema.ROW_HASH in df.columns else None
+    if given is not None and given.isna().any():
+        raise WarehouseError(f"{name}: keep_hash=True but some rows have no {schema.ROW_HASH}")
+    df = df.drop(columns=[schema.ROW_HASH], errors="ignore")
+    df[schema.ROW_HASH] = given if given is not None else row_hashes(df)
 
     with _begin(resolve(source)) as conn:
         table = _ensure_table(conn, name, df, key)
