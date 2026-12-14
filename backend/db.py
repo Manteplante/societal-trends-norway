@@ -162,7 +162,7 @@ def engine(source: Optional[str] = None) -> Engine:
         eng = create_engine(
             _driver_url(url),
             pool_pre_ping=True,
-            connect_args={"connect_timeout": 5, "application_name": "samfunnspuls"},
+            connect_args={"connect_timeout": 5, "application_name": "official-societal-tendencies"},
         )
         schema_name = ident(config.SUPABASE_DB_SCHEMA)
 

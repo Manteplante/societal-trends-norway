@@ -1,5 +1,5 @@
 # ══════════════════════════════════════════════════════════════════════════════
-#  Samfunnspuls — make targets
+#  official-societal-tendencies — make targets
 #
 #  `make` on its own prints the menu below, grouped by what you are trying to do.
 #  Lines starting `##@` are section headers; `## text` after a target is its help.
@@ -12,7 +12,7 @@
 MAKEFLAGS += --no-print-directory
 
 PY     ?= uv run python
-KERNEL ?= template-app
+KERNEL ?= official-societal-tendencies
 
 # Run options for the pipeline, passed to the scripts as environment:
 #   make pipeline FULL=1        ignore watermarks, refetch every period
@@ -38,7 +38,7 @@ RESET := \033[0m
 ##@ Start here
 
 help:  ## Show this menu
-	@printf "\n$(BOLD)Samfunnspuls$(RESET) — usage: make $(DIM)<target>$(RESET)\n"
+	@printf "\n$(BOLD)official-societal-tendencies$(RESET) — usage: make $(DIM)<target>$(RESET)\n"
 	@awk 'BEGIN {FS = ":.*?## "} \
 		/^##@/ {printf "\n$(BOLD)%s$(RESET)\n", substr($$0, 5); next} \
 		/^[a-z-]+:.*?## / {printf "  make %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -131,7 +131,7 @@ report:  ## What exists right now: sources, tables + columns, which page reads w
 ##@ Housekeeping
 
 notebook-kernel:  ## Point the Jupyter kernel at this checkout's .venv (if notebooks fail)
-	@$(PY) -m ipykernel install --user --name $(KERNEL) --display-name "Template App (.venv)"
+	@$(PY) -m ipykernel install --user --name $(KERNEL) --display-name "official-societal-tendencies (.venv)"
 
 clean:  ## Remove caches and stray kernel sockets (never touches data)
 	@$(PY) -c "import pathlib, shutil; [shutil.rmtree(p, True) for p in pathlib.Path('.').rglob('__pycache__')]"
