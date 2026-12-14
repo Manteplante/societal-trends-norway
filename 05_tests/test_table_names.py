@@ -19,9 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 PAGES = sorted((ROOT / "04_pages").glob("[0-9]*.py"))
 NOTEBOOKS = sorted((ROOT / "03_notebooks").glob("*.ipynb"))
 
-# storage.load("name") / storage.load_figure("name"), literal arguments only.
-LOAD = re.compile(r"""storage\.(load|load_figure)\(\s*["']([^"']+)["']""")
-SAVE = re.compile(r"""storage\.(save|save_figure)\(\s*["']([^"']+)["']""")
+# storage.load("name") / storage.save("name", ...), literal arguments only.
+LOAD = re.compile(r"""storage\.load\(\s*["']([^"']+)["']""")
+SAVE = re.compile(r"""storage\.save\(\s*["']([^"']+)["']""")
 
 
 def notebook_code(path: Path) -> str:
@@ -31,15 +31,12 @@ def notebook_code(path: Path) -> str:
     )
 
 
-def produced() -> tuple[set[str], set[str]]:
-    """Table and figure names anything in the repo writes."""
-    tables, figures = transform_keys(), set()
-
+def produced() -> set[str]:
+    """Table names anything in the repo writes."""
+    tables = transform_keys()
     for notebook in NOTEBOOKS:
-        for kind, name in SAVE.findall(notebook_code(notebook)):
-            (figures if kind == "save_figure" else tables).add(name)
-
-    return tables, figures
+        tables.update(SAVE.findall(notebook_code(notebook)))
+    return tables
 
 
 def transform_keys() -> set[str]:
@@ -60,13 +57,13 @@ def transform_keys() -> set[str]:
 
 
 def test_every_page_table_has_a_producer():
-    tables, figures = produced()
+    tables = produced()
 
     missing = [
-        f"{page.name} reads {kind}({name!r}), which nothing in the repo writes"
+        f"{page.name} reads load({name!r}), which nothing in the repo writes"
         for page in PAGES
-        for kind, name in LOAD.findall(page.read_text(encoding="utf-8"))
-        if name not in (figures if kind == "load_figure" else tables)
+        for name in LOAD.findall(page.read_text(encoding="utf-8"))
+        if name not in tables
     ]
 
     assert not missing, "\n".join(
@@ -74,7 +71,6 @@ def test_every_page_table_has_a_producer():
         + [
             f"build_tables() returns: {sorted(transform_keys())}",
             f"notebooks save tables:  {sorted(tables - transform_keys())}",
-            f"notebooks save figures: {sorted(figures)}",
             "(names built at runtime rather than written as literals are invisible here)",
         ]
     )

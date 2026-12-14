@@ -5,7 +5,7 @@
     make pull             Postgres -> SQLite, to rebuild the master on a new machine
 
 **What gets copied.** Every table in SQLite's registry (`etl_tables`) plus the
-fixed bookkeeping tables (`etl_*`, `figures`). Dimensions go before the facts
+fixed bookkeeping tables (`etl_*`). Dimensions go before the facts
 that point at them and the registry goes last (`schema.PUSH_ORDER`), so a
 reader of the replica never sees a fact whose key is not there yet.
 

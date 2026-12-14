@@ -347,7 +347,7 @@ def _insert(conn):
 
 
 def _register(conn, name: str, key: list[str], order_by: list[str]) -> None:
-    if name in schema.FIXED and name != "figures":
+    if name in schema.FIXED:
         return
     schema.etl_tables.create(conn, checkfirst=True)
     entry = pd.DataFrame(

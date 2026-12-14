@@ -18,15 +18,15 @@ from backend import storage
 ROOT = Path(__file__).resolve().parents[1]
 PAGES = sorted((ROOT / "04_pages").glob("[0-9]*.py"))
 
-# storage.load("name") / storage.load_figure("name"), literal arguments only.
-CALL = re.compile(r"""storage\.(load|load_figure)\(\s*["']([^"']+)["']""")
+# storage.load("name"), literal arguments only.
+CALL = re.compile(r"""storage\.load\(\s*["']([^"']+)["']""")
 
 
-def requested_names() -> list[tuple[str, str, str]]:
+def requested_names() -> list[tuple[str, str]]:
     found = []
     for page in PAGES:
-        for kind, name in CALL.findall(page.read_text(encoding="utf-8")):
-            found.append((page.name, kind, name))
+        for name in CALL.findall(page.read_text(encoding="utf-8")):
+            found.append((page.name, name))
     return found
 
 
@@ -35,18 +35,16 @@ def test_every_page_reads_something():
 
 
 @pytest.mark.skipif(
-    not storage.tables() and not storage.figures(),
+    not storage.tables(),
     reason="no data yet — run `make pipeline` first",
 )
 def test_pages_only_read_tables_that_exist():
-    tables, figures = set(storage.tables()), set(storage.figures())
+    tables = set(storage.tables())
 
     missing = [
-        f"{page} reads {kind}({name!r}), which the pipeline does not produce"
-        for page, kind, name in requested_names()
-        if name not in (figures if kind == "load_figure" else tables)
+        f"{page} reads load({name!r}), which the pipeline does not produce"
+        for page, name in requested_names()
+        if name not in tables
     ]
 
-    assert not missing, "\n".join(
-        missing + [f"available tables: {sorted(tables)}", f"available figures: {sorted(figures)}"]
-    )
+    assert not missing, "\n".join(missing + [f"available tables: {sorted(tables)}"])
