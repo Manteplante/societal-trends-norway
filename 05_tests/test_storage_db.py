@@ -118,6 +118,31 @@ def test_diagnose_flags_the_transaction_pooler(warehouse, monkeypatch):
     assert "TRANSACTION pooler" in "\n".join(storage.diagnose())
 
 
+@pytest.mark.parametrize("placeholder", ["[YOUR-PASSWORD]", "[YOUR-DATABASE-PASSWORD]"])
+def test_diagnose_flags_supabases_password_placeholder(warehouse, monkeypatch, placeholder):
+    monkeypatch.setattr(config, "SUPABASE_DB_URL", URL.replace(PASSWORD, placeholder))
+    monkeypatch.setattr(db, "ping", lambda source=None: False)
+    report = "\n".join(storage.diagnose())
+    assert "[YOUR-…PASSWORD] placeholder" in report
+    assert PROJECT not in report
+
+
+def test_diagnose_flags_a_template_placeholder(warehouse, monkeypatch):
+    template = "postgresql://dashboard_reader.<ref>:<reader-password>@<host>:5432/postgres"
+    monkeypatch.setattr(config, "SUPABASE_DB_URL", template)
+    monkeypatch.setattr(db, "ping", lambda source=None: False)
+    report = "\n".join(storage.diagnose())
+    assert "<…> placeholder" in report
+    for part in ("dashboard_reader", "<reader-password>", template):
+        assert part not in report, f"diagnose() quoted {part!r} from the URL"
+
+
+def test_diagnose_is_quiet_about_placeholders_in_a_real_url(warehouse, monkeypatch):
+    monkeypatch.setattr(config, "SUPABASE_DB_URL", URL)
+    monkeypatch.setattr(db, "ping", lambda source=None: True)
+    assert "placeholder" not in "\n".join(storage.diagnose())
+
+
 # ── Names in SQL: the guard against injection through a table/column/schema name ──
 
 HOSTILE = [
