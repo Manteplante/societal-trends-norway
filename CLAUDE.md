@@ -227,6 +227,7 @@ Each of these looks removable and is not.
 
 More rules:
 
+- **`.claude/settings.json` enforces these rules** as permission denies: secrets, git, dependencies and the live steps (`make pipeline`, `push`, …). It matches command prefixes, so it's a guardrail, not a sandbox. Keep it in step with this file.
 - **`02_data/` is generated — never commit it.** `make pipeline` rebuilds it.
 - **SQLite is the master.** Code never writes to Postgres directly;
   `storage.save(..., source="postgres")` raises on purpose.

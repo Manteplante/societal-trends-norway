@@ -21,3 +21,7 @@ secrets.toml
 
 # Stray ZeroMQ sockets if a notebook kernel dies mid-run
 kernel-ipc-*
+
+# Personal Claude Code overrides; the shared rules are .claude/settings.json
+.claude/settings.local.json
+!.claude/settings.json

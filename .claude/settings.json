@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(~/.bashrc)",
+      "Read(~/.profile)",
+      "Read(~/.bash_profile)",
+      "Read(~/.bash_history)",
+      "Read(./.env)",
+      "Read(./.streamlit/secrets.toml)",
+      "Read(~/Downloads/**/*.json)",
+      "Bash(cat ~/.bashrc*)",
+      "Bash(cat ~/.bash_history*)",
+      "Bash(grep * ~/.bashrc*)",
+      "Bash(env)",
+      "Bash(printenv *)",
+      "Bash(echo $SUPABASE*)",
+      "Bash(set)",
+
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git merge *)",
+      "Bash(git rebase *)",
+      "Bash(git reset --hard *)",
+      "Bash(git checkout *)",
+      "Bash(git switch *)",
+      "Bash(git branch *)",
+      "Bash(git worktree *)",
+      "Bash(gh pr create *)",
+
+      "Bash(pip install *)",
+      "Bash(pip3 install *)",
+      "Bash(python -m pip *)",
+      "Bash(uv add *)",
+      "Bash(uv remove *)",
+      "Bash(uv pip *)",
+      "Bash(uv run --with *)",
+      "Bash(uvx *)",
+
+      "Bash(make pipeline *)",
+      "Bash(make ingestion *)",
+      "Bash(make notebooks *)",
+      "Bash(make refresh *)",
+      "Bash(make push *)",
+      "Bash(make pull *)",
+      "Bash(make sync *)",
+      "Bash(make reset-data *)"
+    ],
+    "allow": [
+      "Bash(git add *)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
+      "Bash(git restore --staged *)",
+      "Bash(make ci *)",
+      "Bash(make test *)",
+      "Bash(make compile *)",
+      "Bash(make report *)",
+      "Bash(make doctor *)",
+      "Bash(make transform *)"
+    ]
+  }
+}
