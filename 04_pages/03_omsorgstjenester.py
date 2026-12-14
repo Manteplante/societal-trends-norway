@@ -1,4 +1,4 @@
-"""Omsorgstjenester — reads `omsorg_bistandsbehov`, saved by the SSB notebook.
+"""Omsorgstjenester — reads `omsorg_bistandsbehov`, built by `delivery.omsorg_bistandsbehov()`.
 
 SSB table 12292: hjemmetjenestebrukere med omfattende bistandsbehov, in four
 age bands, for the kommuner and fylker that exist under today's boundaries.

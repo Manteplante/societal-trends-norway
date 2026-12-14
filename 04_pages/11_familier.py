@@ -1,4 +1,4 @@
-"""Familier — reads `familier_familietype`, saved by the SSB notebook.
+"""Familier — reads `familier_familietype`, built by `delivery.familier_familietype()`.
 
 SSB table 06083: familier etter familietype, per fylke and kommune, from 2024
 — the first year today's administrative units existed. The nine types add up

@@ -1,4 +1,4 @@
-"""Sosialhjelp — reads `sosialhjelp_mottakere`, saved by the SSB notebook.
+"""Sosialhjelp — reads `sosialhjelp_mottakere`, built by `delivery.sosialhjelp_mottakere()`.
 
 SSB table 13995: sosialhjelpstilfeller per fylke and kommune, from 2024 — the
 first year today's administrative units existed. The notebook splits "alle

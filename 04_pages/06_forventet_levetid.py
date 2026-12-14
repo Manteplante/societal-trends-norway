@@ -1,4 +1,4 @@
-"""Forventet levetid — reads `forventet_gjenstaende_levetid`, saved by the SSB notebook.
+"""Forventet levetid — reads `forventet_gjenstaende_levetid`, built by `delivery.forventet_gjenstaende_levetid()`.
 
 SSB table 07902, statistikkvariabel `ForvGjenLevetid`: forventet gjenstående
 levetid ved alder x, by sex and year.
@@ -11,11 +11,9 @@ from backend import charts
 from backend import storage
 from backend import ui
 
-# Alder x = 0 — forventet levealder ved fødsel. Matched on the label, not on
-# `AlderX_code`: that column is pure digits, so csv reads it back as an int
-# while parquet keeps it a string, and a code comparison silently matches
-# nothing in one of the two formats.
-VED_FODSEL = "0 år"
+# Alder x = 0 — forventet levealder ved fødsel. Matched on the code, which is
+# stable; the label is text people read and could be reworded.
+VED_FODSEL = "000"
 
 ui.page_head(
     "📉 Forventet levetid",
@@ -40,7 +38,7 @@ first, last = int(df["year"].min()), int(df["year"].max())
 start, end = st.sidebar.slider("År", first, last, (first, last))
 
 period = df[df["year"].between(start, end)]
-ved_fodsel = period[period["AlderX"] == VED_FODSEL]
+ved_fodsel = period[period["AlderX_code"] == VED_FODSEL]
 kurve = period[period["year"] == end]
 
 # ── Where the selection landed ────────────────────────────────────────────────

@@ -1,10 +1,9 @@
-"""Døde per måned — reads `dode_per_maaned`, saved by the SSB notebook.
+"""Døde per måned — reads `dode_per_maaned`, built by `delivery.dode_per_maaned()`.
 
 SSB table 14657, rolled up to ten-year age bands by SSB's own
 `agg_TiAarigGruppering` aggregation.
 """
 
-import pandas as pd
 import plotly.express as px
 import streamlit as st
 
@@ -26,10 +25,6 @@ if df.empty:
         "run `make pipeline`, or see Home for setup."
     )
     st.stop()
-
-# csv gives the month back as text, parquet as a timestamp — normalise either,
-# so the chart gets a real time axis instead of 55 categorical labels.
-df["date"] = pd.to_datetime(df["date"])
 
 # ── Slicers ───────────────────────────────────────────────────────────────────
 # Eleven age bands is more than the palette holds, so the band is a slicer and
