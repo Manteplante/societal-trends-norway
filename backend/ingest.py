@@ -137,6 +137,6 @@ def status() -> pd.DataFrame:
 
 
 def _count(table: str) -> Optional[int]:
-    found = db.query(f'select count(*) as n from "{table}"', "sqlite")
+    found = db.query(f'select count(*) as n from "{db.ident(table)}"', "sqlite")
     return int(found.iloc[0, 0]) if not found.empty else None
 

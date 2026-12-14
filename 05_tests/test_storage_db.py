@@ -116,3 +116,47 @@ def test_diagnose_flags_the_transaction_pooler(warehouse, monkeypatch):
     monkeypatch.setattr(config, "SUPABASE_DB_URL", URL.replace(":5432/", ":6543/"))
     monkeypatch.setattr(db, "ping", lambda source=None: False)
     assert "TRANSACTION pooler" in "\n".join(storage.diagnose())
+
+
+# ── Names in SQL: the guard against injection through a table/column/schema name ──
+
+HOSTILE = [
+    'x"; drop table safe; --',
+    "x; drop table safe",
+    "two words",
+    "fylke-nr",
+    "æble",
+    "1starts_with_digit",
+    "",
+    "a" * 64,  # Postgres would silently truncate it
+]
+
+
+@pytest.mark.parametrize("name", HOSTILE)
+def test_a_hostile_table_name_is_refused_and_nothing_is_touched(warehouse, name):
+    storage.save("safe", pd.DataFrame({"v": [1, 2]}))
+    with pytest.raises(db.WarehouseError, match="unsafe SQL name"):
+        storage.save(name, pd.DataFrame({"v": [1]}))
+    assert db.tables("sqlite") == ["etl_tables", "safe"]
+    assert len(storage.load("safe")) == 2
+
+
+@pytest.mark.parametrize("name", HOSTILE)
+def test_a_hostile_column_name_is_refused(warehouse, name):
+    storage.save("safe", pd.DataFrame({"v": [1]}))
+    with pytest.raises(db.WarehouseError, match="unsafe SQL name"):
+        storage.save("safe", pd.DataFrame({"v": [1], name: [2]}))
+    assert list(storage.load("safe").columns) == ["v"], "no column added"
+
+
+def test_a_hostile_schema_name_is_refused_before_connecting(warehouse, monkeypatch):
+    monkeypatch.setattr(config, "SUPABASE_DB_URL", URL)
+    monkeypatch.setattr(config, "SUPABASE_DB_SCHEMA", 'samfunn"; drop schema public cascade; --')
+    with pytest.raises(db.WarehouseError, match="unsafe SQL name"):
+        db.engine("postgres")
+    assert storage.load("anything", source="postgres").empty, "reads still soft-fail"
+
+
+def test_ordinary_names_pass():
+    for name in ["samfunn", "raw_ssb_familier", "KOKkommuneregion0000_code", "_row_hash", "a" * 63]:
+        assert db.ident(name) == name

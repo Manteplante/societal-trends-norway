@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import re
 import time
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
@@ -59,6 +60,27 @@ CHUNK = 2_000  # rows per INSERT batch; keeps SQLite under its bound-variable li
 
 class WarehouseError(RuntimeError):
     """A write, or a strict read, failed. The message never includes the URL."""
+
+
+# ── Names in SQL ──────────────────────────────────────────────────────────────
+# Values always travel as bound parameters. Names — schema, table, column — can't
+# be parameters in SQL, so the few statements that need one put it inside "..."
+# with an f-string. Every such name passes through ident() first: ASCII letters,
+# digits and _, starting with a letter or _, at most 63 characters (Postgres
+# silently truncates longer ones, which could make two names collide). A name
+# that can't hold a quote, a semicolon or a space can't change the statement.
+
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{0,62}\Z")
+
+
+def ident(name) -> str:
+    """`name` unchanged if it is safe inside "..." in SQL; raises otherwise."""
+    if not isinstance(name, str) or not _NAME.match(name):
+        raise WarehouseError(
+            f"unsafe SQL name {name!r}: use ASCII letters, digits and _, "
+            "starting with a letter or _, at most 63 characters"
+        )
+    return name
 
 
 # ── Engines ───────────────────────────────────────────────────────────────────
@@ -142,7 +164,7 @@ def engine(source: Optional[str] = None) -> Engine:
             pool_pre_ping=True,
             connect_args={"connect_timeout": 5, "application_name": "samfunnspuls"},
         )
-        schema_name = config.SUPABASE_DB_SCHEMA
+        schema_name = ident(config.SUPABASE_DB_SCHEMA)
 
         @event.listens_for(eng, "connect")
         def _search_path(dbapi_conn, _record):
@@ -204,8 +226,9 @@ def _begin(source: str) -> Iterator:
         eng = engine(source)
         with eng.begin() as conn:
             if conn.dialect.name == "postgresql":
-                conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{config.SUPABASE_DB_SCHEMA}"'))
-                conn.execute(text(f'SET search_path TO "{config.SUPABASE_DB_SCHEMA}"'))
+                schema_name = ident(config.SUPABASE_DB_SCHEMA)
+                conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema_name}"'))
+                conn.execute(text(f'SET search_path TO "{schema_name}"'))
             yield conn
     except WarehouseError:
         raise
@@ -310,7 +333,7 @@ def _ensure_table(conn, name: str, df: pd.DataFrame, key: list[str]) -> Table:
     for col in df.columns:
         if col != schema.ROW_HASH and col not in existing.columns:
             sql_type = schema.column_type(df[col]).compile(dialect=conn.dialect)
-            conn.execute(text(f'ALTER TABLE "{name}" ADD COLUMN "{col}" {sql_type}'))
+            conn.execute(text(f'ALTER TABLE "{ident(name)}" ADD COLUMN "{ident(col)}" {sql_type}'))
             added = True
     return _reflect(conn, name) if added else existing
 
@@ -405,6 +428,9 @@ def write(
     if mode not in ("upsert", "replace"):
         raise ValueError(f"mode={mode!r} — use 'upsert' or 'replace'")
     key = list(key)
+    ident(name)
+    for col in df.columns:
+        ident(col)
     if df.duplicated(subset=key).any():
         dupes = df[df.duplicated(subset=key, keep=False)].head(5)
         raise WarehouseError(f"{name}: duplicate keys on {key}, e.g.\n{dupes[key].to_string(index=False)}")
@@ -445,7 +471,7 @@ def write(
 def drop(name: str, source: str = "sqlite") -> None:
     """Drop a data table and its registry entry (FULL=1 rebuilds)."""
     with _begin(resolve(source)) as conn:
-        conn.execute(text(f'DROP TABLE IF EXISTS "{name}"'))
+        conn.execute(text(f'DROP TABLE IF EXISTS "{ident(name)}"'))
         if inspect(conn).has_table("etl_tables"):
             conn.execute(schema.etl_tables.delete().where(schema.etl_tables.c.name == name))
 
