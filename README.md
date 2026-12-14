@@ -400,7 +400,8 @@ DATA_SOURCE=postgres make app   # read Supabase locally
 
 [docs/supabase.md](docs/supabase.md) covers the session pooler, the read-only
 role for a deployed app, Streamlit Cloud secrets and troubleshooting.
-`make push` / `make check-database` are the next step and not built yet.
+`make push` copies the warehouse there, and `make check-database` checks that
+the two match.
 
 ---
 

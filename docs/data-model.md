@@ -37,7 +37,7 @@ schema `samfunn` on Supabase. Table names carry the layer:
 
 Every table has a primary key and a `_row_hash` column, a hash of the row's
 values. A write sends only rows whose hash changed, so a rerun with nothing new
-writes nothing. The same hash will let `make push` copy only what changed to
+writes nothing. The same hash lets `make push` copy only what changed to
 Supabase.
 
 ## Raw
