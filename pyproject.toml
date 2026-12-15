@@ -1,6 +1,6 @@
 [project]
 name = "official-societal-tendencies"
-version = "0.2.0"
+version = "0.3.0"
 description = "official-societal-tendencies with battle-tested streamlit and python ssb wrapper"
 requires-python = ">=3.12"
 dependencies = [

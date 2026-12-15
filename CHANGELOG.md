@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/Manteplante/societal-trends-norway/compare/v0.2.0...v0.3.0) (2026-12-15)
+
+
+### Features
+
+* Norwegian app, new front image, clearer deployment guide ([8d0568c](https://github.com/Manteplante/societal-trends-norway/commit/8d0568c223f9f698b4b81626c4c3df76d858f596))
+
 ## [0.2.0](https://github.com/Manteplante/societal-trends-norway/compare/v0.1.0...v0.2.0) (2026-12-14)
 
 
