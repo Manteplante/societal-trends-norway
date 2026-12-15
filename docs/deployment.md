@@ -201,7 +201,8 @@ To change secrets later: workspace → the app's **⋮** → **Settings** →
 
 | Symptom | Look at |
 |---|---|
-| Every page shows its empty state | `DATA_SOURCE = "postgres"` missing from Secrets, or the URL is wrong (user must be `dashboard_reader.PROJECTID`, port 5432; see [The app's URL](#the-apps-url)) |
+| Every page shows its empty state and says it reads **SQLite** | the app isn't seeing `DATA_SOURCE`. It's missing, misspelled, or sits **below** a `[section]` header, which makes it part of that section. Leftover settings from an earlier app (a `[gcp_…]` block, say) do this. The Secrets box should hold only the four lines from [step 2](#2-create-the-app), with `DATA_SOURCE` and `SUPABASE_DB_SCHEMA` above `[connections.postgresql]` |
+| Every page shows its empty state and says it reads **Supabase** | the URL is wrong (user must be `dashboard_reader.PROJECTID`, port 5432; see [The app's URL](#the-apps-url)) |
 | Empty after working fine | Supabase free-tier projects pause when idle; resume the project in the Supabase dashboard, then reboot the app |
 | One page empty, the others fine | that table isn't in the replica: `make check-database`, then `make push`. Or it is new since the grants: re-run the §5 grants |
 | Build fails installing `ssb-statistikkbanken` | its GitHub repo is private or renamed |
