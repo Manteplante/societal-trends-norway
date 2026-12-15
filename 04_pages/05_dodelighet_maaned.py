@@ -21,8 +21,8 @@ df = storage.load("dode_per_maaned")
 
 if df.empty:
     st.info(
-        f"No `dode_per_maaned` table yet. Reading from `{storage.describe()}` — "
-        "run `make pipeline`, or see Home for setup."
+        f"Ingen `dode_per_maaned`-tabell ennå. Leser fra `{storage.describe()}` — "
+        "kjør `make pipeline`, eller se Hjem for oppsett."
     )
     st.stop()
 

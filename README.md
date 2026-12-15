@@ -414,7 +414,7 @@ the two match.
 | `SQLITE_PATH` | `02_data/warehouse.sqlite` | the local warehouse |
 | `SUPABASE_DB_URL` | *(empty)* | Supabase session pooler URI — `~/.bashrc`, never committed |
 | `SUPABASE_DB_SCHEMA` | `samfunn` | the Postgres schema |
-| `APP_NAME` / `APP_ICON` | *Official societal tendencies* / 📦 | browser tab |
+| `APP_NAME` / `APP_ICON` | *Offisielle samfunnstrender* / 📦 | browser tab |
 | `FULL` / `ONLY` | *(empty)* | for `make pipeline`: refetch everything / one SSB table |
 
 Only `backend/config.py` reads settings, in the order shell (`~/.bashrc`) →
@@ -427,7 +427,7 @@ Only `backend/config.py` reads settings, in the order shell (`~/.bashrc`) →
   Statistikkbanken and KLASS.
 - Wrapper: [`ssb_statistikkbanken`](https://github.com/Manteplante/ssb_statistikkbanken),
   built on [pxwebpy](https://pypi.org/project/pxwebpy/).
-- Frontpage image generated with OpenAI; the prompt is credited on the home page.
+- Frontpage image generated with OpenAI, credited on the home page.
 
 ## License
 

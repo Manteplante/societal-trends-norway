@@ -100,7 +100,7 @@ app.py          entry point: page config + navigation
   ui.page_head("🔄 Befolkningsendringer", eyebrow="SSB 06913", lead="…")
   df = storage.load("befolkning_endringer")
   if df.empty:
-      st.info(f"No `befolkning_endringer` table yet. Reading from `{storage.describe()}`.")
+      st.info(f"Ingen `befolkning_endringer`-tabell ennå. Leser fra `{storage.describe()}`.")
       st.stop()
   ```
 
@@ -242,7 +242,7 @@ uv run pytest 05_tests -v                  # make test
 
 | Symptom | Fix |
 |---|---|
-| Every page says "No … table yet" | no warehouse yet: `make pipeline`, or `make db-import` for files in `02_data/tables/` |
+| Every page says "Ingen …-tabell ennå" | no warehouse yet: `make pipeline`, or `make db-import` for files in `02_data/tables/` |
 | A page empty after a change | `make transform`, then reload; `make report` shows which table each page reads |
 | `dim_region: natural key is now …; rebuilding` | expected once after the region-history change; the dimension gets new keys |
 | `stored key … differs … Run with FULL=1` | a table's key changed shape: `make pipeline FULL=1` |

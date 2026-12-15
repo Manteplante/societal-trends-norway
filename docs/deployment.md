@@ -22,7 +22,10 @@ make pipeline -> warehouse.sqlite --make push--> schema samfunn <--reads-- app.p
                  (master)                         (replica)       (dashboard_reader)
 ```
 
-- The server has **no SQLite file and runs no pipeline**. It only reads
+- **Nothing changes locally.** The pipeline still builds SQLite on your
+  machine; `make push` copies the result to Supabase.
+- The server has **no SQLite file and runs no pipeline**: it can't reach your
+  laptop, has no permanent disk, and isn't a job runner. It only reads
   Supabase Postgres, schema `samfunn`, through the session pooler.
 - It logs in as **`dashboard_reader`**, a role that can only `select`. The
   owner password stays in your `~/.bashrc` and never goes to Streamlit.
@@ -44,28 +47,72 @@ Only the Community Cloud steps carry over.
 | CI passes on the branch you deploy | `make ci`, and the GitHub Actions run | green |
 | The branch is merged | deploy from `main` | the app follows the branch you pick |
 
-**Check the role without a local secret.** In Supabase's **SQL editor**:
+### The reader password
 
-```sql
-set role dashboard_reader;
-select count(*) from samfunn.etl_tables;                 -- works: a number
-create table samfunn.should_fail (x int);                -- must fail: permission denied
-reset role;
+`dashboard_reader` is a second database login, only for the app. Its password
+is a **new one you make up**: not your Supabase account password, not the
+database password in your `~/.bashrc`. Generate one (letters and digits only,
+so it never needs URL-encoding) and keep it in a password manager:
+
+```bash
+tr -dc 'A-Za-z0-9' </dev/urandom | head -c 32; echo
 ```
 
-If the `select` fails, re-run the `grant` statements from §5. They only cover
-tables that existed when you ran them, plus later ones via `alter default
-privileges`.
+If the role doesn't exist yet, create it with the SQL in
+[supabase.md §5](supabase.md#5-a-read-only-role-for-the-deployed-app). If it
+does (`role "dashboard_reader" already exists`) and you don't know its
+password, set a new one in the **SQL editor**. The grants are safe to re-run:
 
-**Build the reader URL.** In Supabase → **Connect** → **Session pooler** →
-**URI**, copy the string and change two things:
+```sql
+alter role dashboard_reader with password 'PASTE-IT-HERE';
+grant usage on schema samfunn to dashboard_reader;
+grant select on all tables in schema samfunn to dashboard_reader;
+alter default privileges for role postgres in schema samfunn
+  grant select on tables to dashboard_reader;
+```
 
-- user `postgres.<project-ref>` → `dashboard_reader.<project-ref>`
-- the password → the reader's password (letters and digits only, see
-  [supabase.md §2](supabase.md#2-get-the-connection-string))
+### Check the role
 
-Keep it in a password manager, not in a file in the repo. You paste it once,
-in step 2.
+Supabase's `postgres` login can't `set role` to another role in the SQL editor
+(`permission denied to set role`), so ask Postgres what the role may do
+instead:
+
+```sql
+select
+  has_schema_privilege('dashboard_reader', 'samfunn', 'usage')              as can_use_schema,
+  has_table_privilege ('dashboard_reader', 'samfunn.etl_tables', 'select')  as can_read,
+  has_schema_privilege('dashboard_reader', 'samfunn', 'create')             as can_create,
+  has_table_privilege ('dashboard_reader', 'samfunn.etl_tables', 'insert')  as can_write;
+```
+
+Expected: `true, true, false, false` (reads, can't change anything). If
+`can_read` is false, re-run the grants above.
+
+### The app's URL
+
+**Your `~/.bashrc` doesn't change.** `SUPABASE_DB_URL` keeps the owner login;
+`make push` needs it. The app gets a **second** URL, a copy of yours with the
+login and password swapped, and it lives only in Streamlit's Secrets:
+
+| | Where | Login | Used by |
+|---|---|---|---|
+| `SUPABASE_DB_URL` | your `~/.bashrc`, unchanged | `postgres`, can do anything | `make push`, on your machine |
+| the app's `url` | Streamlit Secrets only | `dashboard_reader`, read only | the deployed app |
+
+With made-up values, only the part before `@` changes:
+
+```
+yours:  postgresql://postgres.qwertyuiopasdfgh:OwnerPass123@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+app's:  postgresql://dashboard_reader.qwertyuiopasdfgh:Reader9x7Kq2mZ@aws-0-eu-central-1.pooler.supabase.com:5432/postgres
+```
+
+- `postgres` → `dashboard_reader`
+- the project ID after the dot (`qwertyuiopasdfgh` here) stays the same
+- the password → the reader password
+
+Why not paste your own URL: it would work, but then the owner password sits on
+Streamlit's servers, and a leak could delete the database. The reader password
+can only read statistics that are public anyway.
 
 ## 2. Create the app
 
@@ -82,17 +129,26 @@ At [share.streamlit.io](https://share.streamlit.io), sign in with GitHub, then
 Open **Advanced settings**:
 
 - **Python version:** `3.12`, the same as `.python-version`.
-- **Secrets:** paste the block from
-  [`.streamlit/secrets.example.toml`](../.streamlit/secrets.example.toml),
-  with the reader URL from step 1:
+- **Secrets:** the only place the app's settings go. Nothing is set on your
+  machine. Paste this, with the app's URL from
+  [step 1](#the-apps-url) on the `url` line:
 
   ```toml
   DATA_SOURCE = "postgres"
   SUPABASE_DB_SCHEMA = "samfunn"
 
   [connections.postgresql]
-  url = "postgresql://dashboard_reader.<project-ref>:<reader-password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
+  url = "postgresql://dashboard_reader.PROJECTID:READERPASSWORD@aws-0-<region>.pooler.supabase.com:5432/postgres"
   ```
+
+  | Name | Why |
+  |---|---|
+  | `DATA_SOURCE` | read Supabase: there is no SQLite file on the server |
+  | `SUPABASE_DB_SCHEMA` | the schema `make push` writes to |
+  | `url` under `[connections.postgresql]` | the login; the app looks for it under exactly that header |
+
+  [`.streamlit/secrets.example.toml`](../.streamlit/secrets.example.toml) has
+  the same block, commented.
 
 **Save**, then **Deploy**. The build log shows on the right.
 
@@ -145,7 +201,7 @@ To change secrets later: workspace → the app's **⋮** → **Settings** →
 
 | Symptom | Look at |
 |---|---|
-| Every page shows its empty state | `DATA_SOURCE = "postgres"` missing from Secrets, or the URL is wrong (user must be `dashboard_reader.<project-ref>`, port 5432) |
+| Every page shows its empty state | `DATA_SOURCE = "postgres"` missing from Secrets, or the URL is wrong (user must be `dashboard_reader.PROJECTID`, port 5432; see [The app's URL](#the-apps-url)) |
 | Empty after working fine | Supabase free-tier projects pause when idle; resume the project in the Supabase dashboard, then reboot the app |
 | One page empty, the others fine | that table isn't in the replica: `make check-database`, then `make push`. Or it is new since the grants: re-run the §5 grants |
 | Build fails installing `ssb-statistikkbanken` | its GitHub repo is private or renamed |

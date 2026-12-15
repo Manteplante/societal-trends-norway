@@ -25,8 +25,8 @@ df = storage.load("forventet_gjenstaende_levetid")
 
 if df.empty:
     st.info(
-        f"No `forventet_gjenstaende_levetid` table yet. Reading from `{storage.describe()}` — "
-        "run `make pipeline`, or see Home for setup."
+        f"Ingen `forventet_gjenstaende_levetid`-tabell ennå. Leser fra `{storage.describe()}` — "
+        "kjør `make pipeline`, eller se Hjem for oppsett."
     )
     st.stop()
 

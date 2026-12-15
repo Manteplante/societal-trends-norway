@@ -24,8 +24,8 @@ df = storage.load("omsorg_bistandsbehov")
 
 if df.empty:
     st.info(
-        f"No `omsorg_bistandsbehov` table yet. Reading from `{storage.describe()}` — "
-        "run `make pipeline`, or see Home for setup."
+        f"Ingen `omsorg_bistandsbehov`-tabell ennå. Leser fra `{storage.describe()}` — "
+        "kjør `make pipeline`, eller se Hjem for oppsett."
     )
     st.stop()
 
@@ -63,9 +63,9 @@ shown = scope[
 
 if shown.empty:
     st.info(
-        f"`{region}` reports nothing for {start}–{end} in the selected bands. "
-        "A region only has figures from the year its current boundaries took "
-        "effect — the 2020 and 2024 reforms are why the early years are thin."
+        f"Ingen tall for `{region}` i {start}–{end} for valgte aldersgrupper. "
+        "En region har bare tall fra året dagens inndeling trådte i kraft — "
+        "reformene i 2020 og 2024 er grunnen til at de tidligste årene har få tall."
     )
     st.stop()
 

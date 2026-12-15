@@ -25,9 +25,14 @@ st.set_page_config(
 ui.style()
 
 
+# Menu labels that the file name can't spell (no æøå in file names).
+TITLES = {"home": "Hjem", "dodelighet_maaned": "Døde per måned"}
+
+
 def title_of(path: Path) -> str:
-    """01_overview.py -> "Overview"."""
-    return path.stem.split("_", 1)[-1].replace("_", " ").title()
+    """01_forventet_levetid.py -> "Forventet levetid"; TITLES overrides."""
+    name = path.stem.split("_", 1)[-1]
+    return TITLES.get(name, name.replace("_", " ").capitalize())
 
 
 pages = [
@@ -36,7 +41,7 @@ pages = [
 ]
 
 if not pages:
-    st.error("No pages found in `04_pages/`.")
+    st.error("Fant ingen sider i `04_pages/`.")
     st.stop()
 
 st.navigation(pages).run()

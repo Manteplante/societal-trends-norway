@@ -51,7 +51,7 @@ def _dir(name: str, default: str) -> Path:
     return raw if raw.is_absolute() else (ROOT / raw).resolve()
 
 
-APP_NAME = _text("APP_NAME", "Official societal tendencies")
+APP_NAME = _text("APP_NAME", "Offisielle samfunnstrender")
 APP_ICON = _text("APP_ICON", "📦")
 
 # Table files `make db-import` loads into the warehouse (the app reads the warehouse).
