@@ -84,7 +84,8 @@ No configuration is needed to work locally. Supabase credentials go in
 |---|---|
 | [docs/development.md](docs/development.md) | developing in the Streamlit template: the daily loop, pages, charts, tests, Windows |
 | [docs/data-model.md](docs/data-model.md) | the warehouse: raw, star schema, region history, incremental loads, querying |
-| [docs/supabase.md](docs/supabase.md) | Supabase Postgres: connect, read, deploy |
+| [docs/supabase.md](docs/supabase.md) | Supabase Postgres: connect, read, sync |
+| [docs/deployment.md](docs/deployment.md) | publish the dashboard on Streamlit Community Cloud, reading Supabase |
 | [SKILLS.md](SKILLS.md) | playbooks: add an SSB table, a fact, a page table, a page — and which tests to update |
 | [CLAUDE.md](CLAUDE.md) | the rules for coding agents, and the wrapper's full API |
 

@@ -241,20 +241,13 @@ Through the pooler, the role's user name carries the project ref:
 
 ## 6. Deploy the dashboard
 
-Streamlit Community Cloud, main file `app.py`. A hosted app has no
-`~/.bashrc`, so its settings go in the app's **Secrets**. Copy
-`.streamlit/secrets.example.toml` and fill in the read-only role:
+A hosted app has no `~/.bashrc`, so its settings go in the app's **Secrets**,
+with the read-only role from §5, never the owner password. Never commit
+`.streamlit/secrets.toml` (it's gitignored).
 
-```toml
-DATA_SOURCE = "postgres"
-SUPABASE_DB_SCHEMA = "samfunn"
-
-[connections.postgresql]
-url = "postgresql://dashboard_reader.<project-ref>:<reader-password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
-```
-
-Never commit `.streamlit/secrets.toml` (it's gitignored), and never put the
-owner password there.
+[deployment.md](deployment.md) has the full walkthrough: checks before
+deploying, Streamlit Community Cloud settings, updating the data, and
+troubleshooting.
 
 ## Sync: `make push`, `pull`, `check-database`
 
