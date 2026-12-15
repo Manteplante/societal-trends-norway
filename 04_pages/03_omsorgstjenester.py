@@ -96,8 +96,9 @@ st.plotly_chart(
 )
 
 st.caption(
-    "Bandene overlapper: «67 år og over» er «67-79 år» og «80 år og over» lagt "
-    "sammen. Kommuner og fylker er de som gjelder i dag (KLASS 2025)."
+    "«67 år og over» er summen av «67–79 år» og «80 år og over». Ikke legg "
+    "sammen alle aldersgruppene, da telles de eldste to ganger. Bare kommuner "
+    "og fylker som finnes i dag vises, med dagens navn."
 )
 
 with st.expander("Vis data"):
