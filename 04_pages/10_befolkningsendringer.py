@@ -6,9 +6,7 @@ existed.
 """
 
 import plotly.express as px
-import plotly.graph_objects as go
 import streamlit as st
-from plotly.subplots import make_subplots
 
 from backend import charts
 from backend import regions
@@ -28,8 +26,8 @@ df = storage.load("befolkning_endringer")
 
 if df.empty:
     st.info(
-        f"No `befolkning_endringer` table yet. Reading from `{storage.describe()}` — "
-        "run `make pipeline`, or see Home for setup."
+        f"Ingen `befolkning_endringer`-tabell ennå. Leser fra `{storage.describe()}` — "
+        "kjør `make pipeline`, eller se Hjem for oppsett."
     )
     st.stop()
 
@@ -65,36 +63,23 @@ st.plotly_chart(
     width="stretch",
 )
 
-# ── Moves above, population below, one shared year axis ───────────────────────
-fig = make_subplots(
-    rows=2,
-    cols=1,
-    shared_xaxes=True,
-    vertical_spacing=0.08,
-    subplot_titles=("Inn- og utflytting og folketilvekst", "Befolkning 1. januar"),
-)
-for colour, (column, label) in zip(charts.PALETTE, MOVES.items()):
-    fig.add_trace(
-        go.Scatter(x=shown["year"], y=shown[column], name=label, mode="lines+markers", line=dict(color=colour)),
-        row=1,
-        col=1,
-    )
-fig.add_trace(
-    go.Bar(
-        x=shown["year"],
-        y=shown["befolkning_1_januar"],
-        name="Befolkning 1. januar",
-        marker_color=charts.PALETTE[len(MOVES)],
-    ),
-    row=2,
-    col=1,
-)
-fig.update_yaxes(title_text="Personer", row=1, col=1)
-fig.update_yaxes(title_text="Personer", row=2, col=1)
-fig.update_xaxes(title_text="År", row=2, col=1)
-fig.update_layout(title=f"Flytting og befolkning — {region}", height=650)
+# ── Moves ─────────────────────────────────────────────────────────────────────
+moves = shown.rename(columns=MOVES)
 
-st.plotly_chart(charts.style(fig), width="stretch")
+st.plotly_chart(
+    charts.style(
+        px.line(
+            moves,
+            x="year",
+            y=list(MOVES.values()),
+            color_discrete_sequence=charts.PALETTE,
+            markers=True,
+            title=f"Inn- og utflytting og folketilvekst — {region}",
+            labels={"year": "År", "value": "Personer", "variable": ""},
+        )
+    ),
+    width="stretch",
+)
 
 st.caption(
     "Befolkning 1. januar ligger ett år foran endringene: siste år har "

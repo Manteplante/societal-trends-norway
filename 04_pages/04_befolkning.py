@@ -22,8 +22,8 @@ df = storage.load("befolkning_aldersgrupper")
 
 if df.empty:
     st.info(
-        f"No `befolkning_aldersgrupper` table yet. Reading from `{storage.describe()}` — "
-        "run `make pipeline`, or see Home for setup."
+        f"Ingen `befolkning_aldersgrupper`-tabell ennå. Leser fra `{storage.describe()}` — "
+        "kjør `make pipeline`, eller se Hjem for oppsett."
     )
     st.stop()
 

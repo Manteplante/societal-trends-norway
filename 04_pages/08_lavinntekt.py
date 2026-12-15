@@ -31,8 +31,8 @@ df = storage.load("lavinntekt_eu60")
 
 if df.empty:
     st.info(
-        f"No `lavinntekt_eu60` table yet. Reading from `{storage.describe()}` — "
-        "run `make pipeline`, or see Home for setup."
+        f"Ingen `lavinntekt_eu60`-tabell ennå. Leser fra `{storage.describe()}` — "
+        "kjør `make pipeline`, eller se Hjem for oppsett."
     )
     st.stop()
 

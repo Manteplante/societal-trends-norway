@@ -23,8 +23,8 @@ df = storage.load("familier_familietype")
 
 if df.empty:
     st.info(
-        f"No `familier_familietype` table yet. Reading from `{storage.describe()}` — "
-        "run `make pipeline`, or see Home for setup."
+        f"Ingen `familier_familietype`-tabell ennå. Leser fra `{storage.describe()}` — "
+        "kjør `make pipeline`, eller se Hjem for oppsett."
     )
     st.stop()
 

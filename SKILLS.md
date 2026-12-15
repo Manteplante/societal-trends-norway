@@ -230,8 +230,8 @@ ui.page_head("💼 Sysselsatte", eyebrow="SSB 13470", lead="One line on what thi
 df = storage.load("sysselsatte")                     # 1. load, by a name build_tables() produces
 
 if df.empty:                                         # 2. guard — always
-    st.info(f"No `sysselsatte` table yet. Reading from `{storage.describe()}` — "
-            "run `make pipeline`, or see Home for setup.")
+    st.info(f"Ingen `sysselsatte`-tabell ennå. Leser fra `{storage.describe()}` — "
+            "kjør `make pipeline`, eller se Hjem for oppsett.")
     st.stop()
 
 shown, region = regions.pick(df)                     # region slicer, shared by the regional pages

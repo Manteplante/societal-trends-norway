@@ -24,8 +24,8 @@ df = storage.load("sosialhjelp_mottakere")
 
 if df.empty:
     st.info(
-        f"No `sosialhjelp_mottakere` table yet. Reading from `{storage.describe()}` — "
-        "run `make pipeline`, or see Home for setup."
+        f"Ingen `sosialhjelp_mottakere`-tabell ennå. Leser fra `{storage.describe()}` — "
+        "kjør `make pipeline`, eller se Hjem for oppsett."
     )
     st.stop()
 
