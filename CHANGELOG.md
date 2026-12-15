@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/Manteplante/societal-trends-norway/compare/v0.3.0...v0.3.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* clarify age groups and regions on Omsorgstjenester ([5436824](https://github.com/Manteplante/societal-trends-norway/commit/5436824c493a1fa6142d195587ba89226efc7255))
+
 ## [0.3.0](https://github.com/Manteplante/societal-trends-norway/compare/v0.2.0...v0.3.0) (2026-12-15)
 
 
