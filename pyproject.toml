@@ -5,9 +5,6 @@ description = "official-societal-tendencies with battle-tested streamlit and pyt
 requires-python = ">=3.12"
 dependencies = [
     "beautifulsoup4>=4.12.0",
-    "ipykernel>=6.29.0",
-    "jupyter>=1.1.0",
-    "nbconvert>=7.16.0",
     "openpyxl>=3.1.0",
     "pandas>=2.2.0",
     "pyarrow>=17.0.0",
@@ -33,5 +30,8 @@ pythonpath = ["."]   # so tests can `from backend import storage`
 
 [dependency-groups]
 dev = [
+    "ipykernel>=7.4.0",
+    "jupyter>=1.1.1",
+    "nbconvert>=7.18.0",
     "pytest>=8.4.0",
 ]
